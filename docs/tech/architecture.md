@@ -188,7 +188,7 @@ ctx 把一个 agent 拆成七个组件，每个一个协议，见 [ctx 仓库](h
 | 碎碎念 | 指令是人设加语气；历史是上下文视图；事实放进最后一条临时用户消息（`context.facts.placement` 是 `prompt`），空一行，末尾「请再说一句碎碎念。」。`temperature` 0.8，不给工具。和视图里已有的句子重复就报错，这一次不说 | `generateWhisper` |
 | 回复 | 指令是回复人设加语气，事实追加在指令后（`placement` 是 `instructions`）；有搜索结果时最后加一条「搜索结果：\n…」。`temperature` 0.7；`llm.tools` 打开时给工具，最多 4 步 | `generateReply` |
 | 事实 | 两个 agent 放的位置不一样，写在各自的 `AgentSpec.context.facts` 里：碎碎念 `placement: 'prompt'`，回复 `placement: 'instructions'`。投影用缺省（`default`）；来源缺省全部，打开记忆时组装根给两份名单（`FactSources`），碎碎念收 `memory-whisper`、回复收 `memory`，其余来源两边都收。harness 直接用上下文的 builder，不再包一层 | `WHISPER_AGENT`、`REPLY_AGENT`、`createYoyoHarness` |
-| 记录 | 每一轮都是 `record: false`：用户这句、回复和 `ctx.run.*` 都不写。听到的话在跑回复之前由编排器 `recordUser`；合成、投喂、播放成功以后，导演才 `recordLine`；没说出口的句子不进上下文 | `orchestrator.ts`、`director.ts` |
+| 记录 | 每一轮都是 `record: false`：用户这句、回复和 `ctx.run.*` 都不写。听到的话在跑回复之前由编排器 `recordUser`；投喂成功以后，导演才 `recordLine`，语音没合成出来、没放完也记；没说出口的句子不进上下文 | `orchestrator.ts`、`director.ts` |
 | 报错 | `stopReason` 是 `error` 或 `aborted` 就报错。`RunResult.error`（`ErrorInfo`）带 `statusCode` 和 `responseBody`，`compose.ts` 抹掉 `llm.apiKey`、压成一行、截到 180 字，和 `describeError` 对抛出来的错误做的一样；有状态码时「模型接口返回 <状态码>：<正文片段>」，否则「模型没回：…」 | `compose.ts` |
 | 桌宠对话 | 每拍读 `GET /chat?rounds=200`，按幂等键 `pet:<ts>:<role>:<text>` 并进来，`source` 是 `dsh-pet`；已有的键由存储跳过。导入的条目 `at` 是过去，日志里排在写入的位置，投影和 `yoyo context tail` 按 `(at, seq)` 排回原来的位置（`compareEntries`） | `storePetChat` |
 | 网关 | 右键对话走 `startGateway({ accessToken, rewrite, fetch })`，本机随机端口：`fetch` 换成 yoyo 自己（`answeringFetch`），请求不转发出去，交给编排器的 `chat` / `petWhisper` 跑一轮，再按 Chat Completions 的格式回；`rewrite` 原样返回，只为让网关先检查正文。令牌、Host、Origin 的检查照旧由网关做。`channel-base`、`channel-token` 记进 kv，`yoyo chat sync` 用它重接。桌宠还没开时只重试 `bindChat`，每 30 秒一次。哪种 `llm.provider` 都行 | `startChannel`、`connectChannel` |
@@ -250,15 +250,16 @@ sequenceDiagram
   end
   Orch->>Dir: dress：大约四成配一张表情包（memes.enabled）
   Orch->>Dir: speak
-  Dir->>TTS: 要放语音才合成（speech.autoplay；到点自己说的还要 speech.background），同一句走缓存，没缓存就等到第一段声音
+  Dir->>TTS: 要放语音才合成（speech.autoplay；到点自己说的还要 speech.background），同一句走缓存；最多等 1.5 秒，没等到就先出字
   Dir->>Pet: POST /lock
   Dir->>Pet: POST /broadcast（anim: false）
   Dir->>Pet: POST /anim
   Dir->>DB: 行为记录、配音记录（sfx.enabled）
-  Note over Dir: 放配音（sfx.enabled），合成了就播语音：缓存用 afplay，现合成的边收边播
+  Note over Dir: 放配音（sfx.enabled），语音到了就播：缓存用 afplay，现合成的边收边播
   Dir->>DB: 记进 3 小时窗口，天气只记日期
   Dir->>DB: recordLine：whisper 事件
   Dir->>Pet: POST /lock/release
+  Note over Dir: 语音来得慢的，这时等它到了再播
 ```
 
 模型配齐、`listen.enabled` 打开时，碎碎念说完编排器接着让导演听一句，见下一节。天气和提醒不听。
@@ -376,7 +377,7 @@ sequenceDiagram
 1. 纯逻辑放进 `src/features/<名字>/`，只依赖 `kernel`、`ports` 和 `app/config.ts` 的类型。时间、随机数、网络从参数传进来，测试放在旁边的 `*.test.ts`，不联网。
 2. 要存东西：表加在 `src/storage/db.ts` 的 `SCHEMA`（`CREATE TABLE IF NOT EXISTS`，老库启动时补上），接口加进 `src/ports/index.ts` 的 `Repos`，实现写在 `src/storage/repos.ts`。
 3. 要用外部能力：先在 `ports` 定接口，实现放进 `adapters`，见下一节。
-4. 要开口：舞台上的动作加在导演里，内部走 `speak`，先合成、再占锁投喂、播放、记行为和上下文。什么时候做由编排器定：定时做的事放进编排器的一拍（`tick`）。
+4. 要开口：舞台上的动作加在导演里，内部走 `speak`，占锁投喂、记行为和上下文、播放，语音来得慢就先出字、到了再放。什么时候做由编排器定：定时做的事放进编排器的一拍（`tick`）。
 5. 要跑模型：在 `src/brain/agents.ts` 加一个 agent 配置，在 `compose.ts` 拼这一轮的 `RunRequest`（`record: false`），经编排器 `submit`。说出口以后再由导演记。
 6. 新的配置项加进 `src/app/config.ts`，用文件里的 `text`、`flag`、`count` 这类写法：给缺省值，写错也按缺省值，老的 `config.json` 不受影响。
 7. 做过的事记一条行为：`repos.activity.record({ type: '…' })`，不写密钥。

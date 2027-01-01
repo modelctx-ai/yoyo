@@ -39,7 +39,9 @@ export function cacheFile(
   return join(dir, `${hash}.mp3`);
 }
 
-/** 这么久一点数据都没来就算断了。整句多长不管，边合成边到的长句子不会被掐掉。 */
+/** 第一段声音最多等这么久：`s3-pro-free` 实测要 16 到 23 秒，几个字的短句也一样。 */
+const FIRST_MS = 60_000;
+/** 开始出声以后，这么久一点数据都没来就算断了。整句多长不管，边合成边到的长句子不会被掐掉。 */
 const STALL_MS = 25_000;
 /** 不到这么多字节当没有声音。 */
 const MIN_BYTES = 128;
@@ -55,8 +57,9 @@ async function request(
   save: (bytes: Buffer) => void,
 ): Promise<AsyncIterable<Uint8Array>> {
   const stall = new AbortController();
-  const giveUp = (): void => stall.abort(new Error(`语音接口 ${STALL_MS / 1000} 秒没有动静`));
-  let timer = setTimeout(giveUp, STALL_MS);
+  const giveUpAfter = (ms: number): NodeJS.Timeout =>
+    setTimeout(() => stall.abort(new Error(`语音接口 ${ms / 1000} 秒没有动静`)), ms);
+  let timer = giveUpAfter(FIRST_MS);
 
   let response: Response;
   try {
@@ -106,7 +109,7 @@ async function request(
     try {
       for await (const chunk of response.body ?? []) {
         clearTimeout(timer);
-        timer = setTimeout(giveUp, STALL_MS);
+        timer = giveUpAfter(STALL_MS);
         received.push(chunk);
         size += chunk.length;
         if (size >= MIN_BYTES) first.resolve();

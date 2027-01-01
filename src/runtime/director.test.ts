@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, test } from 'vite-plus/test';
+import { describe, test, vi } from 'vite-plus/test';
 
 import {
   assistantEntry,
@@ -23,7 +23,7 @@ import { createYoyoHarness } from '../brain/harness.ts';
 import { LINES, REPEAT_WINDOW_MS } from '../features/whisper/catalog.ts';
 import { TONE_CUES } from '../kernel/tone.ts';
 import type { PetChatMessage, ScheduleItem } from '../kernel/types.ts';
-import type { Repos } from '../ports/index.ts';
+import type { Repos, Synthesizer } from '../ports/index.ts';
 import { createDirector, type Director } from './director.ts';
 import { createYoyoOrchestrator, type YoyoOrchestrator } from './orchestrator.ts';
 import {
@@ -76,8 +76,8 @@ interface RigOptions {
   readonly search?: string | Error;
   /** 用没配语音时的合成器：返回空路径。 */
   readonly silent?: boolean;
-  /** 语音边合成边到，不是现成的文件。 */
-  readonly streaming?: boolean;
+  /** 换掉合成：语音边合成边到、来得慢、出错。 */
+  readonly stream?: Synthesizer['stream'];
   readonly recordError?: Error;
 }
 
@@ -122,7 +122,7 @@ function rig(options: RigOptions = {}): Rig {
     host: fakeHost(calls, options.host),
     synthesizer: options.silent
       ? silentSynthesizer
-      : { ...fakeSynthesizer(calls), ...(options.streaming ? { stream: async () => threeBytes() } : {}) },
+      : { ...fakeSynthesizer(calls), ...(options.stream ? { stream: options.stream } : {}) },
     player: fakePlayer(calls),
     sfx: fakeSfx(calls),
     recorder,
@@ -133,6 +133,7 @@ function rig(options: RigOptions = {}): Rig {
     context,
     model,
     now: () => now,
+    soundWaitMs: 20,
     rand: options.rand ?? (() => 0.99),
     confirm:
       options.confirm ??
@@ -161,6 +162,11 @@ function rig(options: RigOptions = {}): Rig {
 async function* threeBytes(): AsyncGenerator<Uint8Array> {
   yield new Uint8Array(1);
   yield new Uint8Array(2);
+}
+
+async function* broken(): AsyncGenerator<Uint8Array> {
+  yield new Uint8Array(1);
+  throw new Error('断了');
 }
 
 /** 自己开口说一句，返回放没放语音；没放的也不该合成。 */
@@ -246,10 +252,34 @@ describe('director：说、听、提醒（碎碎念和听一句经编排器）',
     assert.ok(logger.lines.includes(`${line.tone} ${line.action} ${line.text.length}字`));
   });
 
-  test('边合成边到的语音：等到第一段就上台，其余边收边播', async () => {
-    const { calls, orchestrator } = rig({ streaming: true });
+  test('边合成边到的语音：第一段来得快就和字一起出，其余边收边播', async () => {
+    const { calls, orchestrator } = rig({ stream: async () => threeBytes() });
     await orchestrator.whisper();
     assert.deepEqual(calls.slice(-2), ['stream:3', 'release']);
+  });
+
+  test('语音来得慢：先出字、记下、放开舞台，声音到了再放', async () => {
+    const sound = Promise.withResolvers<AsyncIterable<Uint8Array>>();
+    const { calls, context, orchestrator } = rig({ stream: () => sound.promise });
+    const speaking = orchestrator.whisper();
+    await vi.waitFor(() => assert.equal(calls.at(-1), 'release'));
+    assert.equal((await context.entries()).length, 1);
+    sound.resolve(threeBytes());
+    await speaking;
+    assert.deepEqual(calls.slice(-2), ['release', 'stream:3']);
+  });
+
+  test('语音没合成出来、放不出来：照样出字、记下，只记一行', async () => {
+    for (const [stream, warning] of [
+      [() => Promise.reject(new Error('语音接口返回 503')), '语音没合成出来，只出字：语音接口返回 503'],
+      [async () => broken(), '语音没放完：断了'],
+    ] as const) {
+      const { calls, context, logger, orchestrator } = rig({ stream });
+      const result = await orchestrator.whisper();
+      assert.ok(calls.includes(`broadcast:${result?.line.text}`));
+      assert.equal((await context.entries()).length, 1);
+      assert.ok(logger.lines.includes(warning), logger.lines.join('\n'));
+    }
   });
 
   test('speech.autoplay 关掉时只出字，不播语音', async () => {

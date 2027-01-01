@@ -58,6 +58,8 @@ export interface DirectorDeps {
   readonly rand?: () => number;
   /** 缺省 confirmSend(text, { open: opener.open })。 */
   readonly confirm?: (text: string) => Promise<string>;
+  /** 开口前最多等语音这么久（毫秒），缺省 `SOUND_WAIT_MS`。测试用。 */
+  readonly soundWaitMs?: number;
   /** 天气用。 */
   readonly fetch?: typeof fetch;
 }
@@ -76,7 +78,7 @@ export interface Director {
   choose(now?: Date): Promise<Line | null>;
   /** 碎碎念大约四成配一张表情包；天气和提醒不配，`memes.enabled` 关了都不配。 */
   dress(line: Line): Line;
-  /** 先在锁外等第一段声音，再占锁投喂、点播、配音（`sfx.enabled`）、播放；说出口以后记进窗口和上下文。 */
+  /** 占锁投喂、点播、配音（`sfx.enabled`），记进窗口和上下文，放语音。语音很快就来的一起出，来得慢的先出字、到了再放；放完才返回。 */
   speak(line: Line, now?: Date, options?: SpeakOptions): Promise<void>;
   /** 侧耳听一句，交给主人确认。null：没听到；''：取消了。 */
   hear(): Promise<string | null>;
@@ -92,6 +94,8 @@ export interface Director {
 
 /** 记住多少句 yoyo 自己投喂过的话，用来分辨桌宠气泡里哪些不是自己说的。 */
 const OWNED_LIMIT = 500;
+/** 开口前最多等语音这么久：有缓存、合成得快就字和声音一起出；来不及就先出字，声音到了再放。 */
+const SOUND_WAIT_MS = 1_500;
 const LISTEN_ACTION = '碎碎念-对屏碎碎念';
 
 function removeQuietly(path: string): void {
@@ -99,6 +103,19 @@ function removeQuietly(path: string): void {
     unlinkSync(path);
   } catch {
     /* 录音文件留在临时目录也没关系 */
+  }
+}
+
+/** 最多等 `ms`，没等到给 null。 */
+async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -135,13 +152,40 @@ export function createDirector(deps: DirectorDeps): Director {
     return typeof audio === 'string' ? player.play(audio) : player.stream(audio);
   }
 
-  /** 先等第一段声音（锁外），再占住舞台投喂、点播；占着舞台时记行为、配音、播语音、记进窗口和上下文。 */
+  /** 现在放不放语音：`background` 是没人叫、自己开口的。 */
+  function aloud(background = false): boolean {
+    const { speech } = live.get();
+    return speech.autoplay && (speech.background || !background);
+  }
+
+  /** 合成一句，最后总有结果：没合成出来记一行，当没有声音。 */
+  async function voice(line: Line): Promise<SpeechAudio> {
+    try {
+      return await synthesizer.stream(line.text, line.cue);
+    } catch (error) {
+      logger.warn(`语音没合成出来，只出字：${errorText(error)}`);
+      return '';
+    }
+  }
+
+  /**
+   * 占住舞台投喂、点播；占着舞台时记行为、配音、播语音、记进窗口和上下文。
+   * 字不等声音：在锁外先等一小会儿，语音还没来就先上台，放开舞台以后等它来了再放。语音出错不影响字和记录。
+   */
   async function speak(line: Line, now = clock(), options: SpeakOptions = {}): Promise<void> {
     own(line.text);
     // 不放就不合成
-    const { autoplay, background } = live.get().speech;
-    const aloud = autoplay && (background || !options.background);
-    const audio = aloud ? await synthesizer.stream(line.text, line.cue) : '';
+    const sound = aloud(options.background) ? voice(line) : Promise.resolve('');
+    const ready = await within(sound, deps.soundWaitMs ?? SOUND_WAIT_MS);
+    /** 不放、没配或没合成出来时没有声音，只出字。 */
+    const playSound = async (audio: SpeechAudio): Promise<void> => {
+      if (!audio || !aloud(options.background)) return;
+      try {
+        await play(audio);
+      } catch (error) {
+        logger.warn(`语音没放完：${errorText(error)}`);
+      }
+    };
     const stage = {
       text: line.text,
       durationMs: bubbleMs(line.text),
@@ -156,12 +200,12 @@ export function createDirector(deps: DirectorDeps): Director {
         sfx.play(line.action);
         repos.activity.record({ type: 'sfx', action: line.action });
       }
-      // 不放或没配语音时没有声音，只出字
-      if (audio) await play(audio);
+      if (ready !== null) await playSound(ready);
       if (line.kind === 'weather') writeWeatherStamp(repos.kv, localDateKey(now));
       else repos.spoken.remember(line.text, now.getTime(), REPEAT_WINDOW_MS);
       await recordLine(context, line, now.getTime());
     });
+    if (ready === null) await playSound(await sound);
   }
 
   async function choose(now = clock()): Promise<Line | null> {

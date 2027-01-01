@@ -169,6 +169,51 @@ describe('fish', () => {
     assert.deepEqual(existsSync(dir) ? readdirSync(dir) : [], []);
   });
 
+  test('第一段最多等 60 秒，开始以后 25 秒没动静算断了', async () => {
+    vi.useFakeTimers();
+    try {
+      /** `wait` 毫秒以后才给响应，给 200 字节就不动了；中止了就断开，和真的 fetch 一样。 */
+      const slow = (wait: number) =>
+        createFishSynthesizer({
+          speech,
+          cacheDir: cacheDir(),
+          fetch: (_url: string | URL | Request, init?: RequestInit) =>
+            new Promise<Response>((resolve, reject) => {
+              const signal = init?.signal;
+              signal?.addEventListener('abort', () => reject(signal.reason));
+              const body = new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(audio(200));
+                  signal?.addEventListener('abort', () => controller.error(signal.reason));
+                },
+              });
+              setTimeout(() => resolve(new Response(body)), wait);
+            }),
+        });
+
+      const never = assert.rejects(slow(61_000).stream('在呢', '[happy]'), { message: '语音接口 60 秒没有动静' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await never;
+
+      const opening = slow(59_000).stream('在呢', '[happy]');
+      await vi.advanceTimersByTimeAsync(59_000);
+      const stream = await opening;
+      assert.ok(typeof stream !== 'string');
+      const broken = assert.rejects(
+        async () => {
+          for await (const _ of stream) {
+            /* 读到断 */
+          }
+        },
+        { message: '语音接口 25 秒没有动静' },
+      );
+      await vi.advanceTimersByTimeAsync(25_000);
+      await broken;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('接口报错带状态码和原因，密钥不进报错', async () => {
     const dir = cacheDir();
     const failing = (status: number, body: string) =>

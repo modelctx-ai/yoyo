@@ -4,6 +4,7 @@
 
 * **更新** 语音缺省用 Fish Audio 的 `s3-pro-free` 和一个缺省声音，密钥可以放在环境变量 `FISH_API_KEY`，现合成的句子边合成边播。[配置](product/configuration.md)的选项表和环境变量表跟上，新加「语音的密钥」一节；[安装与运行](product/getting-started.md)和 README 不再要求填 `referenceId`，写明播放助手怎么编译；[功能介绍](product/overview.md)、[数据](product/data.md)跟上。[运行时原则](tech/runtime-principles.md)的语音一条写明边收边播、断了怎么办、助手不能用时退回 `afplay`；[架构](tech/architecture.md)的目录、碎碎念的时序图和「给端口加一个实现」加 `stream`；[发版](tech/release.md)的安装包内容、环境变量和冒烟测试加播放助手；[开发](tech/development.md)的 CI 一节加 `macos.yml`。
 * **更新** 自己开口时放不放语音单独有开关 `speech.background`，缺省关：[配置](product/configuration.md)的开关表、选项表和「能直接改的项」，[功能介绍](product/overview.md)、[运行时原则](tech/runtime-principles.md)的语音一条、[架构](tech/architecture.md)的时序图跟上。
+* **更新** 气泡不再等语音：[运行时原则](tech/runtime-principles.md)写明先等 1.5 秒、来不及就先出字，第一段声音的时限放宽到 60 秒，和 `s3-pro-free` 实测的延迟；[架构](tech/architecture.md)的碎碎念时序图、记录一行和「加一个功能」跟上。
 
 ## 2026-11-20
 
