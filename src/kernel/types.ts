@@ -19,8 +19,10 @@ export type LineKind = 'whisper' | 'generated' | 'reply' | 'weather' | 'reminder
 export interface Line {
   readonly text: string;
   readonly tone: Tone;
-  /** Fish Audio S2 句首情绪标签，例如 `[happy]`。 */
+  /** Fish Audio 句首情绪标签，例如 `[happy]`。`spoken` 自己以标记开头时不用它。 */
   readonly cue: string;
+  /** 模型带着情绪标记写的这句，只拿去合成，见 `cues.ts`。没有就念 `text`。 */
+  readonly spoken?: string;
   /** dsh-pet 动作池里的名字，由导演点播。 */
   readonly action: string;
   readonly kind: LineKind;

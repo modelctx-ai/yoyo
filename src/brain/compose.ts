@@ -12,33 +12,40 @@ import {
   type RunResult,
 } from '@modelctx-ai/ctx';
 
+import { splitCues, type Cued } from '../kernel/cues.ts';
 import { TONE_ACTION, TONE_CUES } from '../kernel/tone.ts';
 import type { Line, Tone } from '../kernel/types.ts';
 import { replyAgent, whisperAgent } from './agents.ts';
 import { searchPrompt, whisperPrompt } from './prompts.ts';
 
-/** 去掉模型可能带上的代码块、引号和句首标签，留下能直接念的一句。 */
+function unquote(text: string): string {
+  return text
+    .replace(/^[「『"']+/, '')
+    .replace(/[」』"']+$/, '')
+    .trim();
+}
+
+/** 去掉模型可能带上的代码块、引号和标签，留下一句；回复里写了情绪标记的，带标记的那份放在 `spoken`。 */
 export function parseWhisper(
   raw: string | null | undefined,
   tone: Tone,
   kind: 'generated' | 'reply' = 'generated',
 ): Line | null {
-  let text =
-    (raw ?? '')
-      .replace(/```[\s\S]*?```/g, '')
+  const body = (raw ?? '').replace(/```[\s\S]*?```/g, '');
+  const first =
+    (splitCues(body).spoken ?? body)
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)[0] ?? '';
-  text = text
-    .replace(/^[「『"']+/, '')
-    .replace(/[」』"']+$/, '')
+  const cued = splitCues(unquote(first));
+  const text = unquote(cued.text)
+    .replace(/^\[[^\]\n]+\]\s*/, '')
     .trim();
-  text = text.replace(/^\[[^\]\n]+\]\s*/, '').trim();
   if (text.length < 4 || text.length > 80) return null;
   const cue = TONE_CUES[tone];
   const action = TONE_ACTION[tone];
   if (!cue || !action) return null;
-  return { text, tone, cue, action, kind };
+  return { text, tone, cue, ...(kind === 'reply' && cued.spoken ? { spoken: cued.spoken } : {}), action, kind };
 }
 
 export interface ComposeOptions {
@@ -116,11 +123,14 @@ export interface ReplyOptions extends ComposeOptions {
   readonly searchText?: string;
   /** 打开时模型可以调用工具；给名字清单就只给这几个。 */
   readonly tools?: boolean | readonly string[];
+  /** 这句会念出来：让模型按对话写情绪标记。 */
+  readonly cues?: boolean;
 }
 
 function replyRequestAgent(options: ReplyOptions) {
   return replyAgent(options.tone, options.model, {
     tools: options.tools ?? false,
+    cues: options.cues ?? false,
     ...(options.sources ? { sources: options.sources } : {}),
   });
 }
@@ -170,11 +180,12 @@ export async function generateWhisper(context: Context, runs: Runs, options: Com
   return line;
 }
 
-/** 右键对话：经编排器跑一轮，返回整段回复。气泡装得下多句，不按念的那一句截。 */
-export async function generateChat(context: Context, runs: Runs, options: ChatOptions): Promise<string> {
-  const text = (await run(runs, chatRequest(context, options), options.secrets)).trim();
-  if (!text) throw new Error('模型没有返回可用的回复');
-  return text;
+/** 右键对话：经编排器跑一轮，返回整段回复。气泡装得下多句，不按念的那一句截。要了情绪标记的，带标记的那份另放。 */
+export async function generateChat(context: Context, runs: Runs, options: ChatOptions): Promise<Cued> {
+  const answer = (await run(runs, chatRequest(context, options), options.secrets)).trim();
+  const reply: Cued = options.cues ? splitCues(answer) : { text: answer };
+  if (!reply.text) throw new Error('模型没有返回可用的回复');
+  return reply;
 }
 
 export interface RelayOptions extends ReplyOptions {

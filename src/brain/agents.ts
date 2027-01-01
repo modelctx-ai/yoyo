@@ -65,12 +65,16 @@ export function whisperAgent(tone: Tone, model: ModelRef, options: AgentOptions 
 export function replyAgent(
   tone: Tone,
   model: ModelRef,
-  options: AgentOptions & { readonly tools?: boolean | readonly string[] } = {},
+  options: AgentOptions & {
+    readonly tools?: boolean | readonly string[];
+    /** 这句会念出来：让模型写情绪标记。 */
+    readonly cues?: boolean;
+  } = {},
 ): AgentSpec {
   return {
     ...REPLY_AGENT,
     model,
-    instructions: replyInstructions(tone),
+    instructions: replyInstructions(tone, options.cues),
     ...(options.tools ? { tools: options.tools, maxSteps: REPLY_TOOL_STEPS } : {}),
     ...(options.sources ? { context: { facts: { ...REPLY_AGENT.context.facts, sources: options.sources } } } : {}),
   };

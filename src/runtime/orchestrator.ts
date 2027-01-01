@@ -11,7 +11,7 @@ import {
   type RecoveredRun,
 } from '@modelctx-ai/ctx';
 
-import { derived, type Config, type LiveConfig } from '../app/config.ts';
+import { derived, speaksAloud, speechReady, type Config, type LiveConfig } from '../app/config.ts';
 import { errorText } from '../app/log.ts';
 import type { Paths } from '../app/paths.ts';
 import type { FactSources } from '../brain/agents.ts';
@@ -29,6 +29,7 @@ import { shouldSearch } from '../features/search/question.ts';
 import { approvalAnnounceLine, approvalRelayPrompt } from '../features/approvals/approvals.ts';
 import { announceLine, needsRelay, pendingApprovals, relayPrompt } from '../features/tasks/tasks.ts';
 import type { AgentTask, Approval } from '../kernel/types.ts';
+import type { Cued } from '../kernel/cues.ts';
 import { nextWhisperAt, type PaceDecision, type PaceInput } from '../kernel/pace.ts';
 import { localDateKey, minutesOf } from '../kernel/time.ts';
 import { toneForHour } from '../kernel/tone.ts';
@@ -430,6 +431,7 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
       model: llm,
       secrets,
       tools: live.get().llm.tools,
+      cues: voiced(),
       signal: stopping.signal,
       ...(factSources ? { sources: factSources.reply } : {}),
       ...(searchText ? { searchText } : {}),
@@ -470,7 +472,17 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
     return { talked: true };
   }
 
-  async function converse(text: string, signal?: AbortSignal, onDelta?: (text: string) => void): Promise<string> {
+  /** 这句会不会念出来：会才让模型写情绪标记。 */
+  function voiced(background = false): boolean {
+    const { speech } = live.get();
+    return speechReady(speech) && speaksAloud(speech, background);
+  }
+
+  async function converse(
+    text: string,
+    options: { readonly signal?: AbortSignal; readonly onDelta?: (text: string) => void; readonly cues?: boolean },
+  ): Promise<Cued> {
+    const { signal, onDelta } = options;
     if (!model) throw new Error('没配 llm，右键对话回不了');
     state.lastTalk = clock();
     // 要看增量的这一轮自己定编号，登记到 tap 上，跑完撤掉
@@ -484,12 +496,13 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
         model,
         secrets,
         tools: live.get().llm.tools,
+        cues: options.cues ?? false,
         signal: runSignal(signal),
         ...(runId ? { runId } : {}),
         ...(factSources ? { sources: factSources.reply } : {}),
         ...(searchText ? { searchText } : {}),
       });
-      logger.info(`右键对话回了 ${answer.length} 字`);
+      logger.info(`右键对话回了 ${answer.text.length} 字`);
       return answer;
     } finally {
       unwatch?.();
@@ -497,11 +510,19 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
     }
   }
 
-  const chat = (text: string, signal?: AbortSignal): Promise<string> => track(() => converse(text, signal));
+  /** 回复先由桌宠弹气泡，导演看到了再念：带情绪标记的那份先交给导演。 */
+  async function chat(text: string, signal?: AbortSignal): Promise<string> {
+    const answer = await track(() => converse(text, { ...(signal ? { signal } : {}), cues: voiced() }));
+    if (answer.spoken) director.voiceAs(answer.text, answer.spoken);
+    return answer.text;
+  }
 
   async function talk(text: string, signal?: AbortSignal, onDelta?: (text: string) => void): Promise<string> {
     const at = clock();
-    const answer = await track(() => converse(text, signal, onDelta));
+    // 工作台的回复不念，不要情绪标记
+    const { text: answer } = await track(() =>
+      converse(text, { ...(signal ? { signal } : {}), ...(onDelta ? { onDelta } : {}) }),
+    );
     // 回上来了才记：没回成的那句不留在日志里，工作台上提示一声就好。记的是整段回复（和 done 交回去的一样），不是增量拼的
     await context.append(
       userEntry(text, { at, source: WORKBENCH_SOURCE }),
@@ -560,6 +581,7 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
         model,
         secrets,
         tools: relayTools(live.get().llm.tools, deps.toolNames?.()),
+        cues: voiced(true),
         signal: stopping.signal,
         ...(factSources ? { sources: factSources.reply } : {}),
       });
@@ -579,6 +601,7 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
         model,
         secrets,
         tools: relayTools(live.get().llm.tools, deps.toolNames?.()),
+        cues: voiced(true),
         signal: stopping.signal,
         ...(factSources ? { sources: factSources.reply } : {}),
       });

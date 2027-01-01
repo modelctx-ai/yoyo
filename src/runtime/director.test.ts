@@ -40,6 +40,7 @@ import {
   type FakeHostOptions,
   type FakeRecorder,
   type MemoryLogger,
+  LINE,
 } from './testing.ts';
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4['doGenerate']>>;
@@ -578,6 +579,18 @@ describe('director：说、听、提醒（碎碎念和听一句经编排器）',
     const result = await orchestrator.whisper();
     assert.equal(await director.playForeign(result?.line.text ?? ''), false);
     assert.equal(await director.playForeign('   '), false);
+  });
+
+  test('带情绪标记的：念带标记的，气泡、记录和上下文里只有字', async () => {
+    const { director, calls, repos, context } = rig();
+    director.voiceAs('做得真好。\n歇会儿', '[proud] 做得真好。\n[soft tone] 歇会儿');
+    assert.equal(await director.playForeign('做得真好。 歇会儿'), true);
+    assert.equal(calls[0], `synth:${TONE_CUES.lively} [proud] 做得真好。\n[soft tone] 歇会儿`);
+
+    await director.speak({ ...LINE, spoken: '[whispering] 我在呢' });
+    assert.ok(calls.includes('synth:[happy] [whispering] 我在呢'));
+    assert.ok(calls.includes('broadcast:我在呢'));
+    assert.ok(!JSON.stringify([repos.activity.list(10), await context.entries()]).includes('whispering'));
   });
 
   test('speech.autoplay 关掉时桌宠的回复不念', async () => {
