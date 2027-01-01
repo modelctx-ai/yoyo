@@ -92,6 +92,19 @@ export interface Synthesizer {
   stream(text: string, cue: string): Promise<SpeechAudio>;
 }
 
+export interface EnhanceOptions {
+  /** 基调：没写标记的句子按它念。 */
+  readonly cue: string;
+  /** 主人刚说的、还没进上下文的一句。 */
+  readonly asked?: string;
+}
+
+/** 语音的后处理：给定稿的回复加上情绪、停顿这些标记。只有要放出来的语音经过它，字不经过。 */
+export interface SpeechEnhancer {
+  /** 返回加了标记的同一段话。不 reject：没加成就原样返回。 */
+  enhance(text: string, options: EnhanceOptions): Promise<string>;
+}
+
 export interface PlayOptions {
   /** 0–1，缺省 1。 */
   readonly volume?: number;

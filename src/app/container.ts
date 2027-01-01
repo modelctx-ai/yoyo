@@ -30,6 +30,7 @@ import { startChannel, type Channel } from '../brain/channel.ts';
 import { createTaskContext, createYoyoContext } from '../brain/context.ts';
 import { createWhisperPacer, followPacer, paceSecrets } from '../brain/pace.ts';
 import { addSettingsTools } from '../brain/settings.ts';
+import { createSpeechEnhancer } from '../brain/enhance.ts';
 import { createYoyoHarness } from '../brain/harness.ts';
 import {
   MEMORY_SOURCE,
@@ -59,6 +60,7 @@ import type {
   Recorder,
   Repos,
   SfxPlayer,
+  SpeechEnhancer,
   Synthesizer,
   Transcriber,
   UrlOpener,
@@ -92,6 +94,8 @@ export interface AppServices {
   readonly repos: Repos;
   readonly host: PetHost;
   readonly synthesizer: Synthesizer;
+  /** 给要念的回复加语音标记。没配模型或语音时是 null。 */
+  readonly enhancer: SpeechEnhancer | null;
   readonly player: AudioPlayer;
   readonly sfx: SfxPlayer;
   readonly recorder: Recorder;
@@ -302,6 +306,22 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     throw error;
   }
 
+  const harness = use('harness', () =>
+    createYoyoHarness(context, { logger, ...(executors.length > 0 ? { executors } : {}) }),
+  );
+  // 语音的后处理：只有会合成语音、又配了模型才有。自己一条队，不和主线程的运行互相等
+  const enhancer = use('enhancer', () =>
+    model && speechReady(config.speech)
+      ? createSpeechEnhancer({
+          context,
+          runs: createOrchestrator({ harness, logger }),
+          model,
+          logger,
+          secrets: [config.llm.apiKey].filter(Boolean),
+        })
+      : null,
+  );
+
   const director = use('director', () =>
     createDirector({
       config: live,
@@ -309,6 +329,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
       logger,
       host,
       synthesizer,
+      enhancer,
       player,
       sfx,
       recorder,
@@ -341,9 +362,6 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     ),
   );
 
-  const harness = use('harness', () =>
-    createYoyoHarness(context, { logger, ...(executors.length > 0 ? { executors } : {}) }),
-  );
   // 碎碎念和回复都是 `record: false`：运行不写 `ctx.run.*`，不占会话，崩溃也没有断掉的运行要恢复，所以这里不配 `owner`，也不 `recover`。
   // 以后打开 `record` 时要做两件事：createYoyoOrchestrator 里的 createOrchestrator 配 `owner: 'yoyo'`（常驻进程和命令行共用一个库），
   // 并在 `start()` 和第一次 `submit` 之前 `await orchestrator.recover()`，否则崩溃留下的未结束运行会让会话一直 `session_busy`。
@@ -440,6 +458,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     repos,
     host,
     synthesizer,
+    enhancer,
     player,
     sfx,
     recorder,

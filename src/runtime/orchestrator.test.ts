@@ -696,20 +696,6 @@ describe('orchestrator 跑模型', () => {
     await orchestrator.close();
   });
 
-  test('会念出来的右键对话让模型写情绪标记：桌宠拿到干净的字，导演拿到带标记的；工作台的不要', async () => {
-    const model = createScriptedModel([
-      { type: 'text', text: '[proud and warm] 做得真好。' },
-      { type: 'text', text: '做得真好。' },
-    ]);
-    const { orchestrator, calls } = orchestratorRig({ model, config: { speech: { apiKey: 'k' } } });
-    assert.equal(await orchestrator.chat('我做完了'), '做得真好。');
-    assert.deepEqual(calls, ['voice:做得真好。=[proud and warm] 做得真好。']);
-    await orchestrator.talk('我做完了');
-    const prompts = model.doGenerateCalls.map((call) => JSON.stringify(call.prompt).includes('[empathetic]'));
-    assert.deepEqual(prompts, [true, false]);
-    await orchestrator.close();
-  });
-
   test('工作台聊一句：和右键对话同一个 agent，问答记进日志（来源 workbench），记一笔', async () => {
     const model = createScriptedModel([{ type: 'text', text: '带了' }]);
     const { orchestrator, context, repos, state, clock } = orchestratorRig({ model });

@@ -22,6 +22,9 @@ sources:
   - id: context
     resource: src/brain/context.ts
     title: 上下文
+  - id: enhance
+    resource: src/brain/enhance.ts
+    title: 语音后处理
   - id: channel
     resource: src/brain/channel.ts
     title: 对话渠道
@@ -77,7 +80,12 @@ yoyo 里分两层：编排器决定什么时候、在哪个会话上跑一轮模
 
 `afplay` 只认整个文件，所以另有一个播放助手 `play.swift`：从标准输入读 mp3，攒 0.4 秒开始放，放空了停下再攒。助手没编好、或者一点声音都没放出来（退出 3），就等整句收齐了用 `afplay`。
 
-回复怎么念由模型按对话定：要念出来的回复（听写、右键对话，`speech.background` 开着时还有子任务和批准的转告），指令里教模型用方括号写英文情绪标记，例如 `[empathetic]`、`[slightly worried]`、`[chuckling]`、`[break]`，写法照 [Fish 的文档](https://docs.fish.audio/developer-guide/core-features/emotions)，S2、S3 系列都认。标记只拿去合成：气泡、行为记录和上下文里都没有（`splitCues`），所以历史不会教模型少写或多写。右键对话的气泡由桌宠弹，带标记的那份先交给导演，看到这句时照着念。句首没写标记就补上语气的：听写和转告按钟点，右键对话按 `speech.tone`。工作台的回复不念，不让写。`[TODO]`、`[1]`、链接、代码和中文的方括号不当标记。预制台词、天气、提醒照旧用写好的标签。
+写回复的模型只写普通文字，怎么念是语音通道自己的事：回复定稿以后、合成之前，`SpeechEnhancer` 另调一次同一个模型，给它最近 12 条对话、主人刚说的话、语气的基调和这段回复，让它插进 Fish 的方括号标记，例如 `[empathetic]`、`[slightly worried]`、`[chuckling]`、`[break]`，写法照 [Fish 的文档](https://docs.fish.audio/developer-guide/core-features/emotions)。[^enhance]
+
+- 只有真的要放出来、又是模型现写的话才过这一步：听写和右键对话的回复、模型写的碎碎念、`speech.background` 开着时的转告。预制台词、天气、提醒用写好的标签，不多调模型。
+- 气泡、行为记录和上下文不经过它，里面没有标记；工作台的回复不念，也不经过。
+- 去掉标记以后必须和原文一字不差，差一个标点都不用。改了原文、出错、8 秒没回来，就按基调念原文，记一行。
+- 字不受影响，照旧最多等 1.5 秒；声音晚到的时间就是多出来的这一次模型调用。
 
 没人叫、yoyo 自己开口的（到点的碎碎念、天气、提醒、子任务和批准的转告）缺省只出字、不合成，`speech.background` 打开才放语音。主人点的碎碎念、听写和右键对话的回复、`--once` 只看 `speech.autoplay`。
 
@@ -88,6 +96,7 @@ yoyo 里分两层：编排器决定什么时候、在哪个会话上跑一轮模
 [^director]: 导演
 [^pace]: 碎碎念让路
 [^context]: 上下文
+[^enhance]: 语音后处理
 [^channel]: 对话渠道
 [^settings]: 配置项表
 [^settings-tools]: 改配置的工具

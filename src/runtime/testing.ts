@@ -263,7 +263,6 @@ export function fakeDirector(calls: string[], overrides: Partial<Director> = {})
     remind: async (item) => void calls.push(`remind:${item.title}`),
     bake: async () => void calls.push('bake'),
     claim: (text) => void calls.push(`claim:${text}`),
-    voiceAs: (text, spoken) => void calls.push(`voice:${text}=${spoken}`),
     playForeign: async (text) => {
       calls.push(`foreign:${text}`);
       return true;

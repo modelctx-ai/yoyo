@@ -20,7 +20,6 @@ import { z } from 'zod';
 import type { Line, Tone } from '../kernel/types.ts';
 import { REPLY_AGENT, WHISPER_AGENT } from './agents.ts';
 import {
-  generateChat,
   generateReply,
   generateWhisper,
   parseWhisper,
@@ -143,38 +142,6 @@ describe('brain/compose parseWhisper', () => {
       action: '写代码',
       kind: 'reply',
     });
-  });
-});
-
-describe('情绪标记', () => {
-  test('模型写的标记只进 spoken，给人看的字里没有', () => {
-    const line = parseWhisper('「[empathetic] 今天辛苦啦。[break] [soft and caring] 先歇一会儿。」', 'warm', 'reply');
-    assert.equal(line?.text, '今天辛苦啦。先歇一会儿。');
-    assert.equal(line?.spoken, '[empathetic] 今天辛苦啦。[break] [soft and caring] 先歇一会儿。');
-    assert.equal(line?.cue, '[relaxed]');
-  });
-
-  test('标记单独占一行也算这一句的；字数只数给人看的', () => {
-    assert.equal(parseWhisper('[delighted]\n编译过啦，真棒', 'warm', 'reply')?.spoken, '[delighted] 编译过啦，真棒');
-    assert.ok(parseWhisper(`[happy] ${'啊'.repeat(80)}`, 'calm'));
-    assert.equal(parseWhisper('[happy] 嗯', 'calm'), null);
-  });
-
-  test('右键对话：要了标记才拆，不要就原样', async () => {
-    const raw = '[curious] 你试过 `a[index]` 吗？\n[chuckling] 哈哈';
-    const ask = async (cues: boolean) => {
-      const model = new MockLanguageModelV4({ doGenerate: async () => textResult(raw) });
-      const context = await seeded({ model });
-      return generateChat(context, rigs.get(context)!.runs, { model, tone: 'warm', text: '在吗', cues });
-    };
-    assert.deepEqual(await ask(true), { text: '你试过 `a[index]` 吗？\n哈哈', spoken: raw });
-    assert.deepEqual(await ask(false), { text: raw });
-  });
-
-  test('会念出来的回复，指令里教模型写标记；不念的照旧不许写', () => {
-    assert.match(replyInstructions('calm', true), /平静、轻声。[\s\S]*\[empathetic\]/);
-    assert.doesNotMatch(replyInstructions('calm', true), /不要自己写方括号/);
-    assert.doesNotMatch(replyInstructions('calm'), /\[empathetic\]/);
   });
 });
 

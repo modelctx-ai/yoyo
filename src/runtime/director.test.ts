@@ -23,7 +23,7 @@ import { createYoyoHarness } from '../brain/harness.ts';
 import { LINES, REPEAT_WINDOW_MS } from '../features/whisper/catalog.ts';
 import { TONE_CUES } from '../kernel/tone.ts';
 import type { PetChatMessage, ScheduleItem } from '../kernel/types.ts';
-import type { Repos, Synthesizer } from '../ports/index.ts';
+import type { Repos, SpeechEnhancer, Synthesizer } from '../ports/index.ts';
 import { createDirector, type Director } from './director.ts';
 import { createYoyoOrchestrator, type YoyoOrchestrator } from './orchestrator.ts';
 import {
@@ -40,7 +40,6 @@ import {
   type FakeHostOptions,
   type FakeRecorder,
   type MemoryLogger,
-  LINE,
 } from './testing.ts';
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4['doGenerate']>>;
@@ -79,6 +78,8 @@ interface RigOptions {
   readonly silent?: boolean;
   /** 换掉合成：语音边合成边到、来得慢、出错。 */
   readonly stream?: Synthesizer['stream'];
+  /** 语音的后处理，缺省没有。 */
+  readonly enhancer?: SpeechEnhancer;
   readonly recordError?: Error;
 }
 
@@ -124,6 +125,7 @@ function rig(options: RigOptions = {}): Rig {
     synthesizer: options.silent
       ? silentSynthesizer
       : { ...fakeSynthesizer(calls), ...(options.stream ? { stream: options.stream } : {}) },
+    ...(options.enhancer ? { enhancer: options.enhancer } : {}),
     player: fakePlayer(calls),
     sfx: fakeSfx(calls),
     recorder,
@@ -581,16 +583,48 @@ describe('director：说、听、提醒（碎碎念和听一句经编排器）',
     assert.equal(await director.playForeign('   '), false);
   });
 
-  test('带情绪标记的：念带标记的，气泡、记录和上下文里只有字', async () => {
-    const { director, calls, repos, context } = rig();
-    director.voiceAs('做得真好。\n歇会儿', '[proud] 做得真好。\n[soft tone] 歇会儿');
-    assert.equal(await director.playForeign('做得真好。 歇会儿'), true);
-    assert.equal(calls[0], `synth:${TONE_CUES.lively} [proud] 做得真好。\n[soft tone] 歇会儿`);
+  test('要念的回复先过语音后处理：标记只拿去合成，气泡、记录和上下文里只有字', async () => {
+    const seen: unknown[] = [];
+    const enhancer: SpeechEnhancer = {
+      enhance: async (text, options) => {
+        seen.push([text, options]);
+        return `[empathetic] ${text}`;
+      },
+    };
+    const { calls, context, director, orchestrator, repos } = rig({
+      enhancer,
+      model: mockModel('先歇一会儿吧'),
+      heard: '测试又挂了',
+      host: { chat: async () => [{ role: 'user', content: '好累', ts: 1 }] },
+    });
+    await orchestrator.listen();
+    assert.ok(calls.includes('broadcast:先歇一会儿吧'));
+    assert.ok(calls.includes('synth:[happy] [empathetic] 先歇一会儿吧'));
+    await director.playForeign('抱抱');
+    assert.deepEqual(seen, [
+      ['先歇一会儿吧', { cue: TONE_CUES.lively }],
+      ['抱抱', { cue: TONE_CUES.lively, asked: '好累' }],
+    ]);
+    assert.equal(JSON.stringify([await context.entries(), repos.activity.list(100)]).includes('empathetic'), false);
+  });
 
-    await director.speak({ ...LINE, spoken: '[whispering] 我在呢' });
-    assert.ok(calls.includes('synth:[happy] [whispering] 我在呢'));
-    assert.ok(calls.includes('broadcast:我在呢'));
-    assert.ok(!JSON.stringify([repos.activity.list(10), await context.entries()]).includes('whispering'));
+  test('预制台词和不放语音的回复不过语音后处理', async () => {
+    const enhancer: SpeechEnhancer = { enhance: () => Promise.reject(new Error('不该用到')) };
+    const preset = rig({ enhancer });
+    await preset.orchestrator.whisper();
+    assert.ok(preset.calls.some((call) => call.startsWith('play:')));
+    const muted = rig({
+      enhancer,
+      model: mockModel('先歇一会儿吧'),
+      heard: '测试又挂了',
+      config: { speech: { apiKey: 'k', autoplay: false } },
+    });
+    await muted.orchestrator.listen();
+    assert.ok(muted.calls.includes('broadcast:先歇一会儿吧'));
+    assert.deepEqual(
+      [preset.logger.lines, muted.logger.lines].flat().filter((line) => line.includes('不该用到')),
+      [],
+    );
   });
 
   test('speech.autoplay 关掉时桌宠的回复不念', async () => {

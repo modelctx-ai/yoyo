@@ -65,7 +65,7 @@ status: stable
 | `speech.baseUrl`、`speech.model`           | `https://api.fish.audio/v1/tts`、`s3-pro-free`   | Fish Audio 的接口和模型                                                                             |
 | `speech.autoplay`                          | `true`                                           | `false` 只出字，不放语音                                                                            |
 | `speech.background`                        | `false`                                          | yoyo 自己开口时也放语音，见[开关](#开关)                                                            |
-| `speech.tone`                              | `lively`                                         | 朗读右键对话回复的基调：模型会按对话自己写每句的情绪，没写时用它                                    |
+| `speech.tone`                              | `lively`                                         | 朗读右键对话回复的基调；每句的情绪由模型按对话加，没加时用它 |
 | `llm.provider`                             | `openai-compatible`                              | 或 `anthropic`；两种右键对话都由 yoyo 回答                                                          |
 | `llm.baseUrl`、`llm.apiKey`、`llm.model`   | 空                                               | 配齐了才让模型写碎碎念和回复；`anthropic` 可以不写 `baseUrl`                                        |
 | `llm.tools`                                | `false`                                          | 回复时让模型调用工具：搜索、天气、闹钟，以及 `mcpServers` 里的工具                                  |

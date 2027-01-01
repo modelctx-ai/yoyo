@@ -420,11 +420,6 @@ export function speechReady(settings: SpeechConfig, env?: NodeJS.ProcessEnv): bo
   return settings.baseUrl !== '' && speechKey(settings, env) !== '';
 }
 
-/** 现在放不放语音。`background` 是没人叫、yoyo 自己开口的。 */
-export function speaksAloud(settings: SpeechConfig, background = false): boolean {
-  return settings.autoplay && (settings.background || !background);
-}
-
 /**
  * 导演常驻、预合成之前的检查：驱动桌宠时语音必须配好，宠物地址也要完整。
  * `console` 舞台不要求语音，没配就只打印台词。

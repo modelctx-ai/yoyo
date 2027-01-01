@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import type { Context, LanguageModel } from '@modelctx-ai/ctx';
 
-import { speaksAloud, type LiveConfig } from '../app/config.ts';
+import type { LiveConfig } from '../app/config.ts';
 import { errorText } from '../app/log.ts';
 import type { Paths } from '../app/paths.ts';
 import { recordLine, storePetChat } from '../brain/context.ts';
@@ -31,6 +31,7 @@ import type {
   Repos,
   SfxPlayer,
   SpeechAudio,
+  SpeechEnhancer,
   Synthesizer,
   Transcriber,
   UrlOpener,
@@ -45,6 +46,8 @@ export interface DirectorDeps {
   readonly logger: Logger;
   readonly host: PetHost;
   readonly synthesizer: Synthesizer;
+  /** 给模型现写的话加语音标记。没配模型或语音时是 null，按语气的标签念。 */
+  readonly enhancer?: SpeechEnhancer | null;
   readonly player: AudioPlayer;
   readonly sfx: SfxPlayer;
   readonly recorder: Recorder;
@@ -85,8 +88,6 @@ export interface Director {
   remind(item: ScheduleItem, now?: Date): Promise<void>;
   bake(): Promise<void>;
   claim(text: string): void;
-  /** 桌宠马上要说的这句该怎么念：带情绪标记的那份。`playForeign` 念到它时用。 */
-  voiceAs(text: string, spoken: string): void;
   playForeign(text: string): Promise<boolean>;
   refreshMemes(now?: Date, options?: { readonly force?: boolean }): Promise<MemePack | null>;
   /** 并进桌宠的对话记忆，返回新写入的条数；读不到算 0。 */
@@ -96,8 +97,6 @@ export interface Director {
 
 /** 记住多少句 yoyo 自己投喂过的话，用来分辨桌宠气泡里哪些不是自己说的。 */
 const OWNED_LIMIT = 500;
-/** 等着念的回复最多记几句；没念到的（语音关了、桌宠没弹出来）不一直留着。 */
-const VOICED_LIMIT = 20;
 /** 开口前最多等语音这么久：有缓存、合成得快就字和声音一起出；来不及就先出字，声音到了再放。 */
 const SOUND_WAIT_MS = 1_500;
 const LISTEN_ACTION = '碎碎念-对屏碎碎念';
@@ -108,11 +107,6 @@ function removeQuietly(path: string): void {
   } catch {
     /* 录音文件留在临时目录也没关系 */
   }
-}
-
-/** 认同一句话时不看空白：桌宠可能改过。 */
-function voiceKey(text: string): string {
-  return text.replace(/\s+/g, '');
 }
 
 /** 最多等 `ms`，没等到给 null。 */
@@ -143,12 +137,11 @@ export function createDirector(deps: DirectorDeps): Director {
     context,
     model,
   } = deps;
+  const enhancer = deps.enhancer ?? null;
   const clock = deps.now ?? (() => new Date());
   const rand = deps.rand ?? Math.random;
   const confirm = deps.confirm ?? ((text: string) => confirmSend(text, { open: (url) => deps.opener.open(url) }));
   const owned = new Set<string>();
-  /** 右键对话的回复带情绪标记的那份，等它出现在气泡里再念。键见 `voiceKey`。 */
-  const voiced = new Map<string, string>();
 
   function own(text: string): void {
     owned.delete(text);
@@ -163,10 +156,18 @@ export function createDirector(deps: DirectorDeps): Director {
     return typeof audio === 'string' ? player.play(audio) : player.stream(audio);
   }
 
-  /** 合成一句，最后总有结果：没合成出来记一行，当没有声音。 */
+  /** 现在放不放语音：`background` 是没人叫、自己开口的。 */
+  function aloud(background = false): boolean {
+    const { speech } = live.get();
+    return speech.autoplay && (speech.background || !background);
+  }
+
+  /** 合成一句，最后总有结果：没合成出来记一行，当没有声音。模型现写的先加标记；写好的台词、天气、提醒用自带的标签。 */
   async function voice(line: Line): Promise<SpeechAudio> {
     try {
-      return await synthesizer.stream(line.spoken ?? line.text, line.cue);
+      const fresh = line.kind === 'reply' || line.kind === 'generated';
+      const text = fresh && enhancer ? await enhancer.enhance(line.text, { cue: line.cue }) : line.text;
+      return await synthesizer.stream(text, line.cue);
     } catch (error) {
       logger.warn(`语音没合成出来，只出字：${errorText(error)}`);
       return '';
@@ -180,11 +181,11 @@ export function createDirector(deps: DirectorDeps): Director {
   async function speak(line: Line, now = clock(), options: SpeakOptions = {}): Promise<void> {
     own(line.text);
     // 不放就不合成
-    const sound = speaksAloud(live.get().speech, options.background) ? voice(line) : Promise.resolve('');
+    const sound = aloud(options.background) ? voice(line) : Promise.resolve('');
     const ready = await within(sound, deps.soundWaitMs ?? SOUND_WAIT_MS);
     /** 不放、没配或没合成出来时没有声音，只出字。 */
     const playSound = async (audio: SpeechAudio): Promise<void> => {
-      if (!audio || !speaksAloud(live.get().speech, options.background)) return;
+      if (!audio || !aloud(options.background)) return;
       try {
         await play(audio);
       } catch (error) {
@@ -285,11 +286,13 @@ export function createDirector(deps: DirectorDeps): Director {
     if (trimmed) own(trimmed);
   }
 
-  function voiceAs(text: string, spoken: string): void {
-    voiced.set(voiceKey(text), spoken);
-    for (const old of voiced.keys()) {
-      if (voiced.size <= VOICED_LIMIT) break;
-      voiced.delete(old);
+  /** 右键对话里主人刚说的那句：这时多半还没并进上下文。读不到就算了。 */
+  async function lastAsked(): Promise<{ readonly asked?: string }> {
+    try {
+      const asked = (await host.chatHistory(4)).findLast((message) => message.role === 'user')?.content;
+      return asked ? { asked } : {};
+    } catch {
+      return {};
     }
   }
 
@@ -300,7 +303,8 @@ export function createDirector(deps: DirectorDeps): Director {
     if (!trimmed || owned.has(trimmed)) return false;
     own(trimmed);
     const cue = TONE_CUES[live.get().speech.tone ?? 'lively'];
-    const audio = await synthesizer.stream(voiced.get(voiceKey(trimmed)) ?? trimmed, cue);
+    const tagged = enhancer ? await enhancer.enhance(trimmed, { cue, ...(await lastAsked()) }) : trimmed;
+    const audio = await synthesizer.stream(tagged, cue);
     if (!audio) return false;
     logger.info(`对话朗读 ${trimmed.length}字`);
     repos.activity.record({ type: 'chat-voice', text: trimmed });
@@ -336,7 +340,6 @@ export function createDirector(deps: DirectorDeps): Director {
     remind,
     bake,
     claim,
-    voiceAs,
     playForeign,
     refreshMemes: (now = clock(), options = {}) => refreshMemes({ repos, search }, now, options),
     syncPetChat,
