@@ -30,6 +30,7 @@ status: stable
 | ------------------- | ---------------------------- | -------------------------------------------------------- |
 | `listen.enabled`    | `false`，示例配置里是 `true` | 碎碎念说完听你回应                                       |
 | `speech.autoplay`   | `true`                       | 放语音；关掉只出字                                       |
+| `speech.background` | `false`                      | 没人叫、yoyo 自己开口时也放语音：到点的碎碎念、天气、提醒、子任务和批准的转告。关着只出字；你点的碎碎念、对话和听写的回复不受它管 |
 | `sfx.enabled`       | `true`                       | 每个动作配的轻音效                                       |
 | `weather.enabled`   | `true`                       | 工作日傍晚报一次天气                                     |
 | `memes.enabled`     | `true`                       | 空闲时找表情包，碎碎念时配一张                           |
@@ -63,6 +64,7 @@ status: stable
 | `speech.referenceId`                       | `4e10e825e7704106af8e3168907d90ec`               | Fish Audio 的声音                                                                                   |
 | `speech.baseUrl`、`speech.model`           | `https://api.fish.audio/v1/tts`、`s3-pro-free`   | Fish Audio 的接口和模型                                                                             |
 | `speech.autoplay`                          | `true`                                           | `false` 只出字，不放语音                                                                            |
+| `speech.background`                        | `false`                                          | yoyo 自己开口时也放语音，见[开关](#开关)                                                            |
 | `speech.tone`                              | `lively`                                         | 朗读右键对话回复用的语气                                                                            |
 | `llm.provider`                             | `openai-compatible`                              | 或 `anthropic`；两种右键对话都由 yoyo 回答                                                          |
 | `llm.baseUrl`、`llm.apiKey`、`llm.model`   | 空                                               | 配齐了才让模型写碎碎念和回复；`anthropic` 可以不写 `baseUrl`                                        |
@@ -305,7 +307,7 @@ sandbox:
 | 项 | 改了 | yoyo 能改 |
 | --- | --- | --- |
 | `intervalSec`、`pace.options` | 马上生效 | 能 |
-| `speech.autoplay`、`sfx.enabled`、`weather.enabled`、`memes.enabled`、`listen.enabled`、`tasks.notify` | 马上生效 | 能 |
+| `speech.autoplay`、`speech.background`、`sfx.enabled`、`weather.enabled`、`memes.enabled`、`listen.enabled`、`tasks.notify` | 马上生效 | 能 |
 | `pace.minConfidence`、`pace.recent`、`speech.tone`、`app.launchAtLogin` | 马上生效 | 不能 |
 | `clipboard.enabled`、`hotkey.enabled`、`llm.tools`、`memory.enabled`、`sandbox.enabled` | 重新组装 | 不能 |
 | `llm.provider`、`llm.baseUrl`、`llm.model`、`llm.apiKey`、`speech.model`、`speech.referenceId`、`speech.apiKey` | 重新组装 | 不能 |

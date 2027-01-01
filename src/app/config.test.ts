@@ -45,6 +45,7 @@ describe('config', () => {
       { enabled: false, seconds: 5, action: '碎碎念-对屏碎碎念' },
     );
     assert.equal(config.speech.autoplay, true);
+    assert.equal(config.speech.background, false);
     assert.equal(config.speech.tone, undefined);
     assert.deepEqual([config.llm.provider, config.llm.model, config.llm.tools], ['openai-compatible', '', false]);
     assert.deepEqual([config.clipboard.enabled, config.hotkey.enabled], [true, true]);

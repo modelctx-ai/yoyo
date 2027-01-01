@@ -163,6 +163,19 @@ async function* threeBytes(): AsyncGenerator<Uint8Array> {
   yield new Uint8Array(2);
 }
 
+/** 自己开口说一句，返回放没放语音；没放的也不该合成。 */
+async function voiced(speech: Record<string, unknown>): Promise<boolean> {
+  const { calls, orchestrator } = rig({ config: { speech: { apiKey: 'k', ...speech } } });
+  await orchestrator.whisper(undefined, { background: true });
+  assert.ok(calls.includes('release'));
+  const played = calls.some((call) => call.startsWith('play:'));
+  assert.equal(
+    calls.some((call) => call.startsWith('synth:')),
+    played,
+  );
+  return played;
+}
+
 function types(repos: Repos): string[] {
   return repos.activity.list(100).map((event) => event.type);
 }
@@ -247,6 +260,12 @@ describe('director：说、听、提醒（碎碎念和听一句经编排器）',
       false,
     );
     assert.ok(calls.includes('release'));
+  });
+
+  test('自己开口的缺省只出字，也不合成；speech.background 打开才放语音，speech.autoplay 关掉都不放', async () => {
+    assert.equal(await voiced({}), false);
+    assert.equal(await voiced({ background: true }), true);
+    assert.equal(await voiced({ background: true, autoplay: false }), false);
   });
 
   test('碎碎念有时带上一张表情包', async () => {

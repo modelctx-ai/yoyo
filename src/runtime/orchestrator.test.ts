@@ -262,6 +262,22 @@ describe('orchestrator 一拍', () => {
     assert.equal(state.nextWhisper, T0 + 100_000 + 300_000);
   });
 
+  test('到点的碎碎念算自己开口；收件箱里主人叫的不算', async () => {
+    const background: boolean[] = [];
+    const { orchestrator, paths, clock } = orchestratorRig({
+      director: {
+        speak: async (_line, _now, options) => {
+          background.push(options?.background ?? false);
+        },
+      },
+    });
+    await orchestrator.tick();
+    enqueue(paths.inboxFile, 'whisper');
+    clock.now += 1000;
+    await orchestrator.tick();
+    assert.deepEqual(background, [true, false]);
+  });
+
   test('到点的提醒说完也算说过话', async () => {
     const { orchestrator, calls, state, repos } = orchestratorRig({ state: { nextWhisper: T0 + 10_000 } });
     const item: ScheduleItem = {

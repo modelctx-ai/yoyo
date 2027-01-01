@@ -15,7 +15,8 @@
     "apiKey": "",
     "model": "s3-pro-free",
     "referenceId": "4e10e825e7704106af8e3168907d90ec",
-    "autoplay": true
+    "autoplay": true,
+    "background": false
   },
   "llm": {
     "provider": "openai-compatible",

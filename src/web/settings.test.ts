@@ -54,6 +54,7 @@ describe('管理页改配置', () => {
     assert.equal(settings.switches['weather.enabled'], true);
     assert.equal(settings.switches['memory.enabled'], false);
     assert.equal(settings.switches['speech.autoplay'], true);
+    assert.equal(settings.switches['speech.background'], false);
     assert.equal(settings.switches['app.launchAtLogin'], false);
   });
 

@@ -66,13 +66,18 @@ export interface DirectorDeps {
  * 导演：舞台上的动作。说（合成、占锁、投喂、播放、记下）、听、提醒、预合成、压缩。
  * 要不要、什么时候跑一轮模型由编排器决定，导演不调模型生成。
  */
+export interface SpeakOptions {
+  /** 没人叫它、自己开口的（到点的碎碎念、天气、提醒、转告）：`speech.background` 开着才放语音。 */
+  readonly background?: boolean;
+}
+
 export interface Director {
   /** 工作日傍晚先报一次天气（`weather.enabled` 关了就不报），否则抽一句 3 小时内没说过的预制台词；都说过了返回 null。 */
   choose(now?: Date): Promise<Line | null>;
   /** 碎碎念大约四成配一张表情包；天气和提醒不配，`memes.enabled` 关了都不配。 */
   dress(line: Line): Line;
   /** 先在锁外等第一段声音，再占锁投喂、点播、配音（`sfx.enabled`）、播放；说出口以后记进窗口和上下文。 */
-  speak(line: Line, now?: Date): Promise<void>;
+  speak(line: Line, now?: Date, options?: SpeakOptions): Promise<void>;
   /** 侧耳听一句，交给主人确认。null：没听到；''：取消了。 */
   hear(): Promise<string | null>;
   remind(item: ScheduleItem, now?: Date): Promise<void>;
@@ -131,9 +136,12 @@ export function createDirector(deps: DirectorDeps): Director {
   }
 
   /** 先等第一段声音（锁外），再占住舞台投喂、点播；占着舞台时记行为、配音、播语音、记进窗口和上下文。 */
-  async function speak(line: Line, now = clock()): Promise<void> {
+  async function speak(line: Line, now = clock(), options: SpeakOptions = {}): Promise<void> {
     own(line.text);
-    const audio = await synthesizer.stream(line.text, line.cue);
+    // 不放就不合成
+    const { autoplay, background } = live.get().speech;
+    const aloud = autoplay && (background || !options.background);
+    const audio = aloud ? await synthesizer.stream(line.text, line.cue) : '';
     const stage = {
       text: line.text,
       durationMs: bubbleMs(line.text),
@@ -148,8 +156,8 @@ export function createDirector(deps: DirectorDeps): Director {
         sfx.play(line.action);
         repos.activity.record({ type: 'sfx', action: line.action });
       }
-      // 没配语音时没有声音，只出字
-      if (audio && live.get().speech.autoplay) await play(audio);
+      // 不放或没配语音时没有声音，只出字
+      if (audio) await play(audio);
       if (line.kind === 'weather') writeWeatherStamp(repos.kv, localDateKey(now));
       else repos.spoken.remember(line.text, now.getTime(), REPEAT_WINDOW_MS);
       await recordLine(context, line, now.getTime());
@@ -208,7 +216,7 @@ export function createDirector(deps: DirectorDeps): Director {
   }
 
   async function remind(item: ScheduleItem, now = clock()): Promise<void> {
-    await speak(reminderLine(item, now), now);
+    await speak(reminderLine(item, now), now, { background: true });
     saveFired(repos, item, now);
   }
 

@@ -27,6 +27,7 @@ export { MASK, SettingsError, maskSecrets, unmaskSecrets };
 export const SWITCHES = [
   'listen.enabled',
   'speech.autoplay',
+  'speech.background',
   'sfx.enabled',
   'weather.enabled',
   'memes.enabled',

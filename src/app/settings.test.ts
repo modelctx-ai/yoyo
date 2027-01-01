@@ -44,6 +44,7 @@ describe('配置项表', () => {
       'intervalSec',
       'pace.options',
       'speech.autoplay',
+      'speech.background',
       'sfx.enabled',
       'weather.enabled',
       'memes.enabled',

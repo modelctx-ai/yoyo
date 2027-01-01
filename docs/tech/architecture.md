@@ -250,12 +250,12 @@ sequenceDiagram
   end
   Orch->>Dir: dress：大约四成配一张表情包（memes.enabled）
   Orch->>Dir: speak
-  Dir->>TTS: 合成，同一句走缓存；没缓存就等到第一段声音
+  Dir->>TTS: 要放语音才合成（speech.autoplay；到点自己说的还要 speech.background），同一句走缓存，没缓存就等到第一段声音
   Dir->>Pet: POST /lock
   Dir->>Pet: POST /broadcast（anim: false）
   Dir->>Pet: POST /anim
   Dir->>DB: 行为记录、配音记录（sfx.enabled）
-  Note over Dir: 放配音（sfx.enabled），speech.autoplay 开着就播语音：缓存用 afplay，现合成的边收边播
+  Note over Dir: 放配音（sfx.enabled），合成了就播语音：缓存用 afplay，现合成的边收边播
   Dir->>DB: 记进 3 小时窗口，天气只记日期
   Dir->>DB: recordLine：whisper 事件
   Dir->>Pet: POST /lock/release

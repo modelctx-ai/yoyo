@@ -95,6 +95,8 @@ const speech = z.looseObject({
   referenceId: rawText('4e10e825e7704106af8e3168907d90ec'),
   /** 缺省开启。只有明确写成 false 才不把对话回复念出来。 */
   autoplay: flag(true),
+  /** 没人叫它、自己开口时（到点的碎碎念、天气、提醒、转告）也放语音。缺省关闭，只出字。 */
+  background: flag(false),
   /** 朗读桌宠自己对话回复时用的语气。 */
   tone: z.enum(['lively', 'warm', 'calm', 'brisk']).optional().catch(undefined),
 });
