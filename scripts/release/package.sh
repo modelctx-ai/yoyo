@@ -109,6 +109,9 @@ printf 'APPL????' >"$app/Contents/PkgInfo"
 echo "== 按键助手"
 swiftc -O -target "$arch-apple-macos$MACOS_MIN" -o "$res/lib/bin/yoyo-hotkey" "$root/src/adapters/platform/hotkey.swift"
 
+echo "== 播放助手"
+swiftc -O -target "$arch-apple-macos$MACOS_MIN" -o "$res/lib/bin/yoyo-play" "$root/src/adapters/voice/play.swift"
+
 echo "== whisper-cli、ffmpeg"
 "$here/tools.sh" "$TOOLS_DIR"
 cp "$TOOLS_DIR/bin/whisper-cli" "$TOOLS_DIR/bin/ffmpeg" "$res/lib/bin/"

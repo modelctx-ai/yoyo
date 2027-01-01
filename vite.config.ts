@@ -5,6 +5,8 @@ export default defineConfig({
     include: ['src/**/*.test.ts', 'packages/*/src/**/*.test.ts'],
     // 和入口一样先装警告过滤，测试输出里不再每个用到 node:sqlite 的文件都打一行 ExperimentalWarning。
     setupFiles: ['src/app/warnings.ts'],
+    // 本机配了真的 Fish 密钥，测试也当没有：结果不跟着环境变。
+    env: { FISH_API_KEY: '' },
   },
 
   lint: {

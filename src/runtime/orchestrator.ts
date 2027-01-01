@@ -34,7 +34,7 @@ import { localDateKey, minutesOf } from '../kernel/time.ts';
 import { toneForHour } from '../kernel/tone.ts';
 import type { ActivityEvent, Line, Tone } from '../kernel/types.ts';
 import type { Clipboard, Logger, Repos, WebSearch, WhisperPacer } from '../ports/index.ts';
-import type { Director } from './director.ts';
+import type { Director, SpeakOptions } from './director.ts';
 import { drain } from './inbox.ts';
 
 export const TICK_MS = 1000;
@@ -170,8 +170,8 @@ export interface YoyoOrchestratorDeps {
 export interface YoyoOrchestrator extends Orchestrator {
   recover(): Promise<RecoveredRun[]>;
   events(options?: { readonly signal?: AbortSignal }): AsyncIterable<OrchestratorEvent>;
-  /** 说一句碎碎念：天气或预制台词，都说过了再让模型写一句；念完要回应就听，听到就回复。 */
-  whisper(now?: Date): Promise<PerformResult | null>;
+  /** 说一句碎碎念：天气或预制台词，都说过了再让模型写一句；念完要回应就听，听到就回复。缺省当主人叫的。 */
+  whisper(now?: Date, options?: SpeakOptions): Promise<PerformResult | null>;
   /** 马上听一句，听到就回复。 */
   listen(now?: Date): Promise<{ readonly talked: boolean }>;
   /**
@@ -437,7 +437,7 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
     await director.speak(line, now);
   }
 
-  async function whisper(now = new Date(clock())): Promise<PerformResult | null> {
+  async function whisper(now = new Date(clock()), options: SpeakOptions = {}): Promise<PerformResult | null> {
     const chosen = (await director.choose(now)) ?? (await written(now));
     if (!chosen) {
       logger.info('这 3 小时里的碎碎念都说过了，这次先停');
@@ -445,7 +445,7 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
       return null;
     }
     const line = director.dress(chosen);
-    await director.speak(line, now);
+    await director.speak(line, now, options);
     if (!model) return { line, talked: false };
     try {
       if (!wantsReply(chosen, live.get().listen)) return { line, talked: false };
@@ -526,7 +526,7 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
       if (!task || !needsRelay(task)) continue;
       const asking = task.state === 'waiting';
       if (live.get().tasks.notify && (asking || task.state === 'done' || task.state === 'failed')) {
-        await director.speak(await relayLine(task, now), now);
+        await director.speak(await relayLine(task, now), now, { background: true });
         state.lastTalk = clock();
         wrote = true;
       }
@@ -545,7 +545,7 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
     for (const id of ids) {
       const approval = repos.approvals.get(id);
       if (!approval) continue;
-      await director.speak(await approvalLine(approval, now), now);
+      await director.speak(await approvalLine(approval, now), now, { background: true });
       state.lastTalk = clock();
       wrote = true;
     }
@@ -654,7 +654,7 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
       } else if (step.kind === 'speak') {
         let spoken: PerformResult | null;
         try {
-          spoken = await whisper();
+          spoken = await whisper(new Date(clock()), { background: true });
         } catch (error) {
           // 一分钟后再试；日志照旧由下面统一记
           state.nextWhisper = clock() + WHISPER_RETRY_MS;

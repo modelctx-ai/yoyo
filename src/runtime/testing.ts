@@ -175,6 +175,10 @@ export function fakeSynthesizer(calls: CallLog): Synthesizer {
       calls.push(`synth:${cue} ${text}`);
       return `voice/${text}.mp3`;
     },
+    async stream(text, cue) {
+      calls.push(`synth:${cue} ${text}`);
+      return `voice/${text}.mp3`;
+    },
   };
 }
 
@@ -182,6 +186,11 @@ export function fakePlayer(calls: CallLog): AudioPlayer {
   return {
     async play(file) {
       calls.push(`play:${file}`);
+    },
+    async stream(audio) {
+      let size = 0;
+      for await (const chunk of audio) size += chunk.length;
+      calls.push(`stream:${size}`);
     },
     fire(file) {
       calls.push(`fire:${file}`);

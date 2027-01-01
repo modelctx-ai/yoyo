@@ -20,6 +20,7 @@ status: stable
 | `sfx/`                        | 动作音效                                                                                             |
 | `models/`                     | 听写模型，第一次用时下载；安装包从包里复制过来                                                       |
 | `bin/yoyo-hotkey`             | 从源码运行时，第一次启动编译的按键助手；安装包用包里带的                                             |
+| `bin/yoyo-play`               | 从源码运行时，第一次说话时编译的播放助手；安装包用包里带的                                           |
 | `config.json`                 | 安装包的配置；从源码运行时配置在 yoyo 目录                                                           |
 | `pet.log`                     | 安装包开的桌宠的输出，每次开桌宠重写                                                                 |
 | `app.log`、`app.log.1`        | yoyo.app 起的常驻进程的输出；过了 5 MB 打开时挪成 `app.log.1`                                        |

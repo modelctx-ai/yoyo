@@ -79,9 +79,30 @@ export interface PetHost extends Stage {
 
 // ---------- 声音 ----------
 
+/** 一句语音：整段在文件里（路径，空字符串是没有声音），或者边合成边到的 mp3。 */
+export type SpeechAudio = string | AsyncIterable<Uint8Array>;
+
 export interface Synthesizer {
   /** 合成并返回音频文件路径。同一句（含情绪标签）走缓存。没配语音时返回空字符串，调用方只出字不播放。 */
   synthesize(text: string, cue: string): Promise<string>;
+  /**
+   * 合成来马上播：有缓存给文件；没有就等到第一段声音，其余边合成边给。接口报错在这里 reject，合成到一半断了在读的时候报。
+   * 不读也会合成完、留进缓存。
+   */
+  stream(text: string, cue: string): Promise<SpeechAudio>;
+}
+
+export interface EnhanceOptions {
+  /** 基调：没写标记的句子按它念。 */
+  readonly cue: string;
+  /** 主人刚说的、还没进上下文的一句。 */
+  readonly asked?: string;
+}
+
+/** 语音的后处理：给定稿的回复加上情绪、停顿这些标记。只有要放出来的语音经过它，字不经过。 */
+export interface SpeechEnhancer {
+  /** 返回加了标记的同一段话。不 reject：没加成就原样返回。 */
+  enhance(text: string, options: EnhanceOptions): Promise<string>;
 }
 
 export interface PlayOptions {
@@ -92,6 +113,8 @@ export interface PlayOptions {
 export interface AudioPlayer {
   /** 播放到结束。失败要 reject。 */
   play(file: string, options?: PlayOptions): Promise<void>;
+  /** 边收边播一段 mp3，播放到结束。失败要 reject；中途断了的，播完收到的再 reject。 */
+  stream(audio: AsyncIterable<Uint8Array>): Promise<void>;
   /** 后台播放，不等待、不报错。 */
   fire(file: string, options?: PlayOptions): void;
 }

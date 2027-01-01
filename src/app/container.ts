@@ -30,6 +30,7 @@ import { startChannel, type Channel } from '../brain/channel.ts';
 import { createTaskContext, createYoyoContext } from '../brain/context.ts';
 import { createWhisperPacer, followPacer, paceSecrets } from '../brain/pace.ts';
 import { addSettingsTools } from '../brain/settings.ts';
+import { createSpeechEnhancer } from '../brain/enhance.ts';
 import { createYoyoHarness } from '../brain/harness.ts';
 import {
   MEMORY_SOURCE,
@@ -59,6 +60,7 @@ import type {
   Recorder,
   Repos,
   SfxPlayer,
+  SpeechEnhancer,
   Synthesizer,
   Transcriber,
   UrlOpener,
@@ -80,7 +82,7 @@ import { createRepos } from '../storage/repos.ts';
 import { startWeb, type WebServer } from '../web/server.ts';
 import { loadAgentProfiles } from './agents.ts';
 import { createCliRunner } from './cli.ts';
-import { derived, liveConfig, speechReady, type AnysearchConfig, type Config } from './config.ts';
+import { derived, liveConfig, speechKey, speechReady, type AnysearchConfig, type Config } from './config.ts';
 import { consoleLogger, errorText } from './log.ts';
 import { settingsAccess } from './settings.ts';
 import type { Paths } from './paths.ts';
@@ -92,6 +94,8 @@ export interface AppServices {
   readonly repos: Repos;
   readonly host: PetHost;
   readonly synthesizer: Synthesizer;
+  /** 给要念的回复加语音标记。没配模型或语音时是 null。 */
+  readonly enhancer: SpeechEnhancer | null;
   readonly player: AudioPlayer;
   readonly sfx: SfxPlayer;
   readonly recorder: Recorder;
@@ -192,10 +196,17 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
   // 语音没配齐就只出字；不是 macOS 就不播放，也不做配音
   const synthesizer = use('synthesizer', () =>
     speechReady(config.speech)
-      ? createFishSynthesizer({ speech: config.speech, cacheDir: paths.speechCacheDir })
+      ? createFishSynthesizer({
+          speech: { ...config.speech, apiKey: speechKey(config.speech) },
+          cacheDir: paths.speechCacheDir,
+        })
       : silentSynthesizer,
   );
-  const player = use('player', () => (mac ? createAfplayPlayer() : createSilentPlayer(logger)));
+  const player = use('player', () =>
+    mac
+      ? createAfplayPlayer({ helper: { bin: paths.playBin, source: paths.playSource }, logger })
+      : createSilentPlayer(logger),
+  );
   const sfx = use('sfx', () => (mac ? createSfxPlayer({ dir: paths.sfxDir, player }) : silentSfx));
   const recorder = use('recorder', () => createFfmpegRecorder({ device: config.listen.device }));
   const transcriber = use('transcriber', () =>
@@ -295,6 +306,22 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     throw error;
   }
 
+  const harness = use('harness', () =>
+    createYoyoHarness(context, { logger, ...(executors.length > 0 ? { executors } : {}) }),
+  );
+  // 语音的后处理：只有会合成语音、又配了模型才有。自己一条队，不和主线程的运行互相等
+  const enhancer = use('enhancer', () =>
+    model && speechReady(config.speech)
+      ? createSpeechEnhancer({
+          context,
+          runs: createOrchestrator({ harness, logger }),
+          model,
+          logger,
+          secrets: [config.llm.apiKey].filter(Boolean),
+        })
+      : null,
+  );
+
   const director = use('director', () =>
     createDirector({
       config: live,
@@ -302,6 +329,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
       logger,
       host,
       synthesizer,
+      enhancer,
       player,
       sfx,
       recorder,
@@ -334,9 +362,6 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     ),
   );
 
-  const harness = use('harness', () =>
-    createYoyoHarness(context, { logger, ...(executors.length > 0 ? { executors } : {}) }),
-  );
   // 碎碎念和回复都是 `record: false`：运行不写 `ctx.run.*`，不占会话，崩溃也没有断掉的运行要恢复，所以这里不配 `owner`，也不 `recover`。
   // 以后打开 `record` 时要做两件事：createYoyoOrchestrator 里的 createOrchestrator 配 `owner: 'yoyo'`（常驻进程和命令行共用一个库），
   // 并在 `start()` 和第一次 `submit` 之前 `await orchestrator.recover()`，否则崩溃留下的未结束运行会让会话一直 `session_busy`。
@@ -433,6 +458,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     repos,
     host,
     synthesizer,
+    enhancer,
     player,
     sfx,
     recorder,

@@ -45,6 +45,7 @@ describe('config', () => {
       { enabled: false, seconds: 5, action: '碎碎念-对屏碎碎念' },
     );
     assert.equal(config.speech.autoplay, true);
+    assert.equal(config.speech.background, false);
     assert.equal(config.speech.tone, undefined);
     assert.deepEqual([config.llm.provider, config.llm.model, config.llm.tools], ['openai-compatible', '', false]);
     assert.deepEqual([config.clipboard.enabled, config.hotkey.enabled], [true, true]);
@@ -230,7 +231,8 @@ describe('config', () => {
     const config = parseConfig({ ...FIRST, llm: null, listen: null, speech: null, context: 'x', mcpServers: null });
     assert.equal(config.llm.apiKey, '');
     assert.equal(config.listen.enabled, false);
-    assert.equal(config.speech.model, 's2.1-pro-free');
+    assert.equal(config.speech.model, 's3-pro-free');
+    assert.equal(config.speech.referenceId, '4e10e825e7704106af8e3168907d90ec');
     assert.equal(config.context.keep, 40);
     assert.deepEqual(config.mcpServers, {});
     assert.equal(parseConfig(null).stage, 'dsh-pet');
@@ -415,15 +417,22 @@ describe('config', () => {
   });
 
   test('驱动桌宠时语音和宠物地址必须填好；控制台舞台不要求语音', () => {
-    assert.throws(() => assertDirectorReady(parseConfig(FIRST)), /speech\.apiKey 还空着/);
+    assert.throws(() => assertDirectorReady(parseConfig(FIRST)), /FISH_API_KEY.*speech\.apiKey/);
     assert.throws(
-      () => assertDirectorReady(parseConfig({ speech: { ...SPEECH, referenceId: '   ' } })),
-      /speech\.referenceId 还空着/,
+      () => assertDirectorReady(parseConfig({ speech: { ...SPEECH, baseUrl: '' } })),
+      /speech\.baseUrl 还空着/,
+    );
+    // 声音、模型空着就用缺省的
+    assert.doesNotThrow(() =>
+      assertDirectorReady(parseConfig({ speech: { ...SPEECH, model: '', referenceId: '   ' } })),
     );
     assert.throws(() => assertDirectorReady(parseConfig({ speech: SPEECH, pet: { baseUrl: '' } })), /pet 不完整/);
     assert.doesNotThrow(() => assertDirectorReady(parseConfig({ speech: SPEECH })));
     assert.doesNotThrow(() => assertDirectorReady(parseConfig({ ...FIRST, stage: 'console' })));
     assert.equal(speechReady(parseConfig(FIRST).speech), false);
+    // 只在环境变量里配了密钥也算配好
+    assert.doesNotThrow(() => assertDirectorReady(parseConfig(FIRST), { FISH_API_KEY: 'env-key' }));
+    assert.equal(speechReady(parseConfig(FIRST).speech, { FISH_API_KEY: 'env-key' }), true);
     assert.equal(speechReady(parseConfig({ speech: SPEECH }).speech), true);
   });
 

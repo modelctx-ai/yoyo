@@ -44,6 +44,7 @@ describe('配置项表', () => {
       'intervalSec',
       'pace.options',
       'speech.autoplay',
+      'speech.background',
       'sfx.enabled',
       'weather.enabled',
       'memes.enabled',
@@ -158,10 +159,7 @@ describe('editSettings', () => {
       status: 409,
     });
     const pet = tempConfig({ stage: 'dsh-pet', speech: { apiKey: 'k', referenceId: 'r' } });
-    assert.throws(
-      () => editSettings(pet, [{ path: 'speech.referenceId', value: '' }], 'web'),
-      /speech\.referenceId 还空着/,
-    );
+    assert.throws(() => editSettings(pet, [{ path: 'speech.apiKey', value: '' }], 'web'), /没有 Fish Audio 的密钥/);
   });
 });
 

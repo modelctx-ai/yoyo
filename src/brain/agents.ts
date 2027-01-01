@@ -3,10 +3,16 @@ import type { AgentSpec, CallSettings, ModelRef, OverflowSpec, ToolSelection } f
 import type { AgentProfile } from '../features/tasks/agents.ts';
 
 import type { Tone } from '../kernel/types.ts';
-import { TASK_COMPACT_INSTRUCTIONS, TASK_INSTRUCTIONS, replyInstructions, whisperInstructions } from './prompts.ts';
+import {
+  TASK_COMPACT_INSTRUCTIONS,
+  TASK_INSTRUCTIONS,
+  VOICE_INSTRUCTIONS,
+  replyInstructions,
+  whisperInstructions,
+} from './prompts.ts';
 
 /**
- * yoyo 的三个 agent：碎碎念、回复，和后台做子任务的子 agent。同一个 harness 跑不同的配置就是不同的 agent：这里只放配置（JSON 值），
+ * yoyo 的几个 agent：碎碎念、回复、给语音加标记的，和后台做子任务的子 agent。同一个 harness 跑不同的配置就是不同的 agent：这里只放配置（JSON 值），
  * 人设和语气、模型每一轮按当时填进去。
  */
 
@@ -42,7 +48,20 @@ export const TASK_AGENT = {
   context: { facts: { placement: 'instructions' } },
 } as const satisfies Omit<AgentSpec, 'model'>;
 
-/** 两个 agent 各收哪些来源（按名字）。不给就收 builder 里的全部来源。 */
+/** 给最终回复加语音标记：不给工具、不收事实，一步。声音等着它，所以只等 8 秒、不重试。 */
+export const VOICE_AGENT = {
+  name: 'voice',
+  tools: false,
+  maxSteps: 1,
+  settings: { timeoutMs: 8_000, maxRetries: 0, temperature: 0.3 },
+  context: { facts: false },
+} as const satisfies Omit<AgentSpec, 'model'>;
+
+export function voiceAgent(model: ModelRef): AgentSpec {
+  return { ...VOICE_AGENT, model, instructions: VOICE_INSTRUCTIONS };
+}
+
+/** 碎碎念和回复各收哪些来源（按名字）。不给就收 builder 里的全部来源。 */
 export interface FactSources {
   readonly whisper: readonly string[];
   readonly reply: readonly string[];

@@ -71,7 +71,7 @@ yoyo-<版本>-macos-<架构>.dmg      <架构> 是 arm64 或 x86_64，里面的�
 │           ├── node/       官方 Node 22 运行时，带 npm、npx
 │           ├── dsh-pet/    桌宠：npm 上的 dsh-pet（打过 yoyo 的补丁）和它的运行依赖
 │           ├── electron/   桌宠窗口用的 Electron.app
-│           ├── bin/        ffmpeg、whisper-cli、yoyo-hotkey（都是这个 dmg 的架构）
+│           ├── bin/        ffmpeg、whisper-cli、yoyo-hotkey、yoyo-play（都是这个 dmg 的架构）
 │           ├── models/     听写模型 ggml-tiny.bin
 │           ├── licenses/   各部分的许可
 │           ├── swap.sh     更新时换版本
@@ -80,7 +80,7 @@ yoyo-<版本>-macos-<架构>.dmg      <架构> 是 arm64 或 x86_64，里面的�
 └── Applications -> /Applications
 ```
 
-两个 dmg 的内容一样，只有里面编出来的程序（外壳、按键助手、ffmpeg、whisper-cli）、Node 和 Electron 按架构取。
+两个 dmg 的内容一样，只有里面编出来的程序（外壳、按键助手、播放助手、ffmpeg、whisper-cli）、Node 和 Electron 按架构取。
 
 # 怎么发
 
@@ -122,6 +122,7 @@ whisper-cli 和 ffmpeg 编一次要几分钟，按 `tools.sh` 的内容和 runne
 | whisper-cli | 源码编译：静态链接，不用 OpenMP，不按本机 CPU 优化；arm64 上 Metal 着色器内嵌、听写走 GPU，x86_64 上不开 Metal、走 CPU（AVX2）                                                  | `tools.sh` 固定                                                  |
 | ffmpeg      | 源码编译最小版：只开 avfoundation 输入、wav 读写、PCM 编解码和重采样，关掉自动探测和 x86 汇编（所以两个架构用同一份参数）；LGPL，不带 GPL 组件                                    | `tools.sh` 固定，按 sha256 校验                                  |
 | 按键助手    | `swiftc` 编 `src/adapters/platform/hotkey.swift`                                                                                                                                 | 这个 tag                                                         |
+| 播放助手    | `swiftc` 编 `src/adapters/voice/play.swift` | 这个 tag |
 | app 外壳    | `swiftc` 编 `scripts/release/app/main.swift`；图标从 `assets/icon.png` 用 `sips`、`iconutil` 做                                                                                  | 这个 tag                                                         |
 | 听写模型    | Hugging Face 上 whisper.cpp 的 `ggml-tiny.bin`，按 sha256 校验                                                                                                                   | `package.sh` 固定                                                |
 
@@ -137,6 +138,7 @@ whisper-cli 和 ffmpeg 编一次要几分钟，按 `tools.sh` 的内容和 runne
 | ----------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `YOYO_CONFIG`           | `$YOYO_HOME/config.json`，缺省 `~/.yoyo/config.json` | 配置放在数据目录，换新版本替换整个程序目录也不丢                                          |
 | `YOYO_HOTKEY`           | `lib/bin/yoyo-hotkey`                                | 用包里编好的按键助手，使用者不用装 Xcode 命令行工具                                       |
+| `YOYO_PLAY`             | `lib/bin/yoyo-play`                                  | 用包里编好的播放助手 |
 | `DSH_PET_ELECTRON_PATH` | `lib/electron/Electron.app/…/Electron`               | 桌宠用包里的 Electron，不再第一次运行时去下载                                             |
 | `YOYO_PET_ENTRY`        | `lib/dsh-pet/lib/standalone.js`                      | 桌宠经 `lib/yoyo/pet.mjs` 开：先按 `pet.menu` 设好右键菜单，再加载包里的 dsh-pet          |
 | `YOYO_CLI`              | `lib/yoyo/cli.mjs`                                   | agent 的 `yoyo` 工具用包里的 Node 跑这个命令行，见[命令原则](cli-principles.md#给-agent-用) |
@@ -150,7 +152,7 @@ whisper-cli 和 ffmpeg 编一次要几分钟，按 `tools.sh` 的内容和 runne
 * 别的都交给命令行；不带参数先打一段启动脚本自己的用法，再打命令行的领域列表。
 * 从浏览器下载的 dmg 里拖出来的文件带 `com.apple.quarantine`。包里自己编的程序没公证，从终端第一次运行会被系统拦下。脚本发现 Node 带着这个属性，就把 `Resources` 里的清掉。只清自己这个目录；扩展属性不在签名里，清了签名照样对得上。
 
-yoyo 这边为安装包改的：`YOYO_HOTKEY` 给了编好的按键助手就直接用，不再编译；`YOYO_PET_ENTRY` 指出 dsh-pet 的入口，不给就用依赖里的；`YOYO_APP` 在时打开管理页改成打开 app；`YOYO_CLI` 指出命令行的入口，不给就用源码里的 `src/cli/main.ts`。[^paths] [^pet]
+yoyo 这边为安装包改的：`YOYO_HOTKEY`、`YOYO_PLAY` 给了编好的按键助手、播放助手就直接用，不再编译；`YOYO_PET_ENTRY` 指出 dsh-pet 的入口，不给就用依赖里的；`YOYO_APP` 在时打开管理页改成打开 app；`YOYO_CLI` 指出命令行的入口，不给就用源码里的 `src/cli/main.ts`。[^paths] [^pet]
 
 # app 外壳
 
@@ -219,6 +221,7 @@ yoyo 这边为安装包改的：`YOYO_HOTKEY` 给了编好的按键助手就直�
 * ffmpeg 列得出 avfoundation 设备。
 * 用 `say` 生成一段话，`afconvert` 转成 44.1 kHz 双声道浮点（和麦克风给的一样），ffmpeg 按 yoyo 录音的参数转成 16 kHz 单声道，whisper-cli 认出文字。GPU 跑不成（runner 是虚拟机）就换 CPU 再试。
 * 按键助手是 macOS 程序（要辅助功能权限，跑不了）。
+* 播放助手跑得起来，不是 mp3 的退出 3。
 * `yoyo once` 在控制台舞台说一句，`yoyo log tail` 有记录，模型复制进了数据目录；有 `yoyo update` 和 `yoyo app login`。
 * `swap.sh` 把两个假的 app 换得过来，不留东西。
 * `yoyo pet --check` 通过；`yoyo pet` 开起来，`/health` 有回应。

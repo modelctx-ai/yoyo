@@ -33,9 +33,9 @@ function text(fallback = '') {
   return z.preprocess((value) => textOf(value)?.trim(), z.string().default(fallback));
 }
 
-/** 文字原样保留。语音缓存的文件名按原文算哈希，`speech.model`、`speech.referenceId` 和旧代码一样不去空白。 */
-function rawText(fallback = '') {
-  return z.preprocess(textOf, z.string().default(fallback));
+/** 文字原样保留，空着按缺省值。语音缓存的文件名按原文算哈希，`speech.model`、`speech.referenceId` 和旧代码一样不去空白。 */
+function rawText(fallback: string) {
+  return z.preprocess((value) => (textOf(value)?.trim() ? textOf(value) : undefined), z.string().default(fallback));
 }
 
 /** 开关：true/false 或字符串 "true"/"false"，别的按缺省值。 */
@@ -89,11 +89,14 @@ const pet = z.looseObject({
 
 const speech = z.looseObject({
   baseUrl: text('https://api.fish.audio/v1/tts'),
+  /** 空着就用环境变量 `FISH_API_KEY`，见 `speechKey`。 */
   apiKey: text(),
-  model: rawText('s2.1-pro-free'),
-  referenceId: rawText(),
+  model: rawText('s3-pro-free'),
+  referenceId: rawText('4e10e825e7704106af8e3168907d90ec'),
   /** 缺省开启。只有明确写成 false 才不把对话回复念出来。 */
   autoplay: flag(true),
+  /** 没人叫它、自己开口时（到点的碎碎念、天气、提醒、转告）也放语音。缺省关闭，只出字。 */
+  background: flag(false),
   /** 朗读桌宠自己对话回复时用的语气。 */
   tone: z.enum(['lively', 'warm', 'calm', 'brisk']).optional().catch(undefined),
 });
@@ -404,21 +407,28 @@ export function loadConfig(path: string): Config {
   return parseConfig(raw);
 }
 
-const SPEECH_KEYS = ['baseUrl', 'apiKey', 'model', 'referenceId'] as const;
+/** Fish Audio 密钥的环境变量，名字和官方 SDK 的一样。 */
+export const SPEECH_KEY_ENV = 'FISH_API_KEY';
 
-/** Fish Audio 的四项都填了才合成语音；没填齐就只出字。 */
-export function speechReady(settings: SpeechConfig): boolean {
-  return SPEECH_KEYS.every((key) => settings[key].trim() !== '');
+/** Fish Audio 的密钥：`speech.apiKey` 填了用它，空着用环境变量。环境变量里的不并进配置，免得跟着配置显示或存下来。 */
+export function speechKey(settings: SpeechConfig, env: NodeJS.ProcessEnv = process.env): string {
+  return settings.apiKey || env[SPEECH_KEY_ENV]?.trim() || '';
+}
+
+/** 有接口地址和密钥才合成语音（模型和声音都有缺省值）；没有就只出字。 */
+export function speechReady(settings: SpeechConfig, env?: NodeJS.ProcessEnv): boolean {
+  return settings.baseUrl !== '' && speechKey(settings, env) !== '';
 }
 
 /**
  * 导演常驻、预合成之前的检查：驱动桌宠时语音必须配好，宠物地址也要完整。
  * `console` 舞台不要求语音，没配就只打印台词。
  */
-export function assertDirectorReady(config: Config): void {
+export function assertDirectorReady(config: Config, env?: NodeJS.ProcessEnv): void {
   if (config.stage !== 'dsh-pet') return;
-  for (const key of SPEECH_KEYS) {
-    if (!config.speech[key].trim()) throw new Error(`config.json 的 speech.${key} 还空着`);
+  if (!config.speech.baseUrl) throw new Error('config.json 的 speech.baseUrl 还空着');
+  if (!speechKey(config.speech, env)) {
+    throw new Error(`没有 Fish Audio 的密钥：设环境变量 ${SPEECH_KEY_ENV}，或者填 config.json 的 speech.apiKey`);
   }
   if (!config.pet.baseUrl || !config.pet.id || !config.pet.surface) throw new Error('config.json 的 pet 不完整');
 }

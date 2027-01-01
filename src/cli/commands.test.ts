@@ -898,7 +898,7 @@ describe('commands', () => {
 
     // 驱动桌宠时语音必须配好；控制台舞台不用，没配就只打印台词
     const bare = cli({ config: {} });
-    await assert.rejects(bare.run('whisper'), /speech\.apiKey 还空着/);
+    await assert.rejects(bare.run('whisper'), /没有 Fish Audio 的密钥/);
     const quiet = cli({ config: { stage: 'console' }, overrides: { platform: 'linux' } });
     quiet.env.repos().kv.set('weather-date', localDateKey(new Date()));
     assert.deepEqual(await quiet.run('whisper'), []);

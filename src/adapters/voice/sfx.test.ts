@@ -15,6 +15,7 @@ function fakePlayer(fire: AudioPlayer['fire'] = () => undefined) {
   const fired: { file: string; options: PlayOptions | undefined }[] = [];
   const player: AudioPlayer = {
     play: async () => undefined,
+    stream: async () => undefined,
     fire(file, options) {
       fired.push({ file, options });
       fire(file, options);

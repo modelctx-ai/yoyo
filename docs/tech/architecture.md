@@ -22,6 +22,9 @@ sources:
   - id: agents
     resource: src/brain/agents.ts
     title: agent 配置
+  - id: enhance
+    resource: src/brain/enhance.ts
+    title: 语音后处理
   - id: harness
     resource: src/brain/harness.ts
     title: Harness
@@ -99,11 +102,11 @@ flowchart TB
 | 目录 | 内容 |
 | --- | --- |
 | `src/kernel` | 领域类型（`types.ts`）和纯函数：语气、时间、碎碎念让路、碎碎念间隔的档位和挑档（`pace.ts`）、气泡时长和记录类型。不做 IO |
-| `src/ports` | 外部能力的接口：`WhisperPacer`（说完一句以后隔多久说下一句）、`PetHost`（舞台加对话记忆、工作状态、菜单、气泡、对话渠道）、`Synthesizer`、`AudioPlayer`、`Recorder`、`Transcriber`、`SfxPlayer`、`Clipboard`、`UrlOpener`（macOS 上还能在访达里显示）、`WebSearch`、`Repos`、`ArtifactFiles`（交付物的文件）、`Logger` |
-| `src/app/config.ts`、`paths.ts`、`log.ts`、`warnings.ts` | 配置结构（zod，缺省值都在这里，和旧版一样宽松：写错按缺省值）、所有读写位置（`YOYO_HOME`、`YOYO_CONFIG`、`YOYO_HOTKEY` 可换，`YOYO_APP` 指出所在的 yoyo.app）、日志、只去掉 node:sqlite 那条 ExperimentalWarning 的过滤 |
+| `src/ports` | 外部能力的接口：`WhisperPacer`（说完一句以后隔多久说下一句）、`PetHost`（舞台加对话记忆、工作状态、菜单、气泡、对话渠道）、`Synthesizer`、`SpeechEnhancer`（语音的后处理：给定稿的回复加标记）、`AudioPlayer`、`Recorder`、`Transcriber`、`SfxPlayer`、`Clipboard`、`UrlOpener`（macOS 上还能在访达里显示）、`WebSearch`、`Repos`、`ArtifactFiles`（交付物的文件）、`Logger` |
+| `src/app/config.ts`、`paths.ts`、`log.ts`、`warnings.ts` | 配置结构（zod，缺省值都在这里，和旧版一样宽松：写错按缺省值）、所有读写位置（`YOYO_HOME`、`YOYO_CONFIG`、`YOYO_HOTKEY`、`YOYO_PLAY` 可换，`YOYO_APP` 指出所在的 yoyo.app）、日志、只去掉 node:sqlite 那条 ExperimentalWarning 的过滤 |
 | `src/features` | 一个功能一个目录：`whisper`（预制台词和 3 小时窗口）、`weather`、`alarms`、`memes`、`contacts`、`clipboard`、`listen`（听写规则和确认页）、`search`（像不像提问）、`approvals`（批准请求的规则和文字）、`tasks`（子任务的规则：开、拆 todo、标状态、交文件、交结果，和给人、给模型看的文字；子 agent 类型）、`files`（读写文件能碰哪里） |
-| `src/brain` | ctx 接线：`context.ts`（会话、投影、旧库迁移、写入）、`sources.ts`、`memory.ts`（记忆：存储、来源、读到的日志、决策和提取模型）、`system-one.ts`（System One 模型怎么按配置造，记忆和间隔共用）、`pace.ts`（碎碎念的间隔：固定的和决策模型挑档的两种间隔员）、`prompts.ts`、`agents.ts`（碎碎念和回复两个 agent 配置）、`compose.ts`（拼一轮的请求、经编排器跑、解析成台词）、`files.ts`（读、写、改文件三个工具）、`action.ts`（四个工具共用的动作和 `allow`、`ask`、`deny` 的接法）、`approvals.ts`（开关是 `ask` 时记批准请求）、`bash.ts`（跑命令的 `bash` 工具，经沙箱程序，见[读写文件和跑命令](files.md)）、`harness.ts`（跑一轮的 harness，和给工作台流式回复取文字增量的 `tapDeltas`）、`model.ts`、`tools.ts`、`settings.ts`（yoyo 自己改配置的三个工具）、`mcp.ts`、`sandbox.ts`（stdio 的 MCP 服务器和 `bash` 经沙箱程序启动）、`channel.ts` |
-| `src/adapters` | 端口的实现：`dsh-pet`（`patch.ts` 给打了补丁的桌宠排菜单）、`console`、`voice`（Fish Audio、afplay、ffmpeg、whisper.cpp、配音；没配语音、不是 macOS 时用 `silent.ts` 的静音实现）、`platform`（pbpaste、open、按键助手，别的系统用 `noop`）、`search`（anysearch） |
+| `src/brain` | ctx 接线：`context.ts`（会话、投影、旧库迁移、写入）、`sources.ts`、`memory.ts`（记忆：存储、来源、读到的日志、决策和提取模型）、`system-one.ts`（System One 模型怎么按配置造，记忆和间隔共用）、`pace.ts`（碎碎念的间隔：固定的和决策模型挑档的两种间隔员）、`prompts.ts`、`agents.ts`（各个 agent 的配置）、`compose.ts`（拼一轮的请求、经编排器跑、解析成台词）、`enhance.ts`（语音的后处理：给要念的回复加情绪标记）、`files.ts`（读、写、改文件三个工具）、`action.ts`（四个工具共用的动作和 `allow`、`ask`、`deny` 的接法）、`approvals.ts`（开关是 `ask` 时记批准请求）、`bash.ts`（跑命令的 `bash` 工具，经沙箱程序，见[读写文件和跑命令](files.md)）、`harness.ts`（跑一轮的 harness，和给工作台流式回复取文字增量的 `tapDeltas`）、`model.ts`、`tools.ts`、`settings.ts`（yoyo 自己改配置的三个工具）、`mcp.ts`、`sandbox.ts`（stdio 的 MCP 服务器和 `bash` 经沙箱程序启动）、`channel.ts` |
+| `src/adapters` | 端口的实现：`dsh-pet`（`patch.ts` 给打了补丁的桌宠排菜单）、`console`、`voice`（Fish Audio、afplay 和边收边播的 `play.swift`、ffmpeg、whisper.cpp、配音；没配语音、不是 macOS 时用 `silent.ts` 的静音实现）、`platform`（pbpaste、open、按键助手，别的系统用 `noop`）、`search`（anysearch） |
 | `src/storage` | `~/.yoyo/yoyo.db`：建表、旧 JSON 的一次性导入、`Repos` 的实现；`artifacts.ts` 是交付物的文件（`~/.yoyo/artifacts/`） |
 | `src/runtime` | `orchestrator.ts`（编排器：实现 ctx 的 `Orchestrator`，加上拍子、让路、收件箱、到点，碎碎念和听一句两段流程）、`tasks.ts`（子任务：后台同时做几件，结果写回主线程，见[子任务](tasks.md)）、`approvals.ts`（批准以后照做、结果交回主线程或等批准的子任务，见[先问](files.md#先问)）、`director.ts`（导演：说、听、提醒、预合成、压缩这些舞台动作）、`daemon.ts`（常驻进程：渠道、菜单、按键、气泡、信号）、`inbox.ts`（收件箱和 pid）、`compact.ts`、`testing.ts`（测试替身） |
 | `src/web` | 管理页：`server.ts`（只听本机的 HTTP 服务、令牌和来源检查）、`api.ts`（接口，用和命令行同一套函数）、`page.ts`（页面），见[管理页](web.md) |
@@ -120,7 +123,7 @@ flowchart TB
 
 # 常驻进程
 
-`src/main.ts` 读配置、检查驱动桌宠时语音配好了（控制台舞台不查）、写 pid。常驻时交给 `supervise`：它组装应用、跑常驻循环，`config.json` 改了，改的都是就地生效的项（间隔、语音、音效这些）就换掉应用里的 `LiveConfig`，编排器、导演每次用到时读现在的那份；改到别的项，等主线程这一轮说完，关掉这一份、按新的再组装一份，碎碎念的排期和管理页的端口、令牌接着用，见[管理页](web.md#热加载)。[^supervisor] 组装由 `createApp` 做：打开 `yoyo.db`（顺带导入旧 JSON），按 `stage` 挑宿主，建语音（Fish 的四项没填齐就用不出声的合成器，只出字）、播放和配音（只有 macOS 用 afplay，别处不播放）、录音、识别、搜索，模型配齐了才建模型，`llm.tools` 打开才建工具并连 MCP（写错的服务器跳过，打开 `sandbox` 时 stdio 服务器经沙箱程序启动），`memory.enabled` 打开才建记忆（`llm.tools` 也打开时把 `recall` 加进工具），最后建上下文、harness、导演和编排器。[^container]
+`src/main.ts` 读配置、检查驱动桌宠时语音配好了（控制台舞台不查）、写 pid。常驻时交给 `supervise`：它组装应用、跑常驻循环，`config.json` 改了，改的都是就地生效的项（间隔、语音、音效这些）就换掉应用里的 `LiveConfig`，编排器、导演每次用到时读现在的那份；改到别的项，等主线程这一轮说完，关掉这一份、按新的再组装一份，碎碎念的排期和管理页的端口、令牌接着用，见[管理页](web.md#热加载)。[^supervisor] 组装由 `createApp` 做：打开 `yoyo.db`（顺带导入旧 JSON），按 `stage` 挑宿主，建语音（没有 Fish 的密钥就用不出声的合成器，只出字）、播放和配音（只有 macOS 用 afplay，别处不播放）、录音、识别、搜索，模型配齐了才建模型，`llm.tools` 打开才建工具并连 MCP（写错的服务器跳过，打开 `sandbox` 时 stdio 服务器经沙箱程序启动），`memory.enabled` 打开才建记忆（`llm.tools` 也打开时把 `recall` 加进工具），最后建上下文、harness、导演和编排器。[^container]
 
 四样东西各管一件事：
 
@@ -167,7 +170,7 @@ ctx 把一个 agent 拆成七个组件，每个一个协议，见 [ctx 仓库](h
 | 上下文 `ContextBuilder` | ctx 的参考实现，配 `yoyoProjection`（碎碎念事件折成一条助手消息）和来源（工作状态、粘贴板，打开记忆时加两个记忆来源）。事实怎么收、放哪由每个 agent 的 `context` 定，builder 照做 | `yoyoProjection`、`taskSource`、`clipboardSource` |
 | 工具 `ToolRegistry` | `llm.tools` 打开才有：`web_search`、`weather_forecast`、`list_alarms`、`add_alarm`、`update_alarm`，加 `mcpServers` 的工具，打开记忆时加 `recall` | `createYoyoTools`、`connectMcp` |
 | 执行环境 `Executor` | 注册表自带的进程内函数执行环境；每台 MCP 服务器经 ctx-mcp 的 hub，打开 `sandbox` 时 stdio 服务器的进程由沙箱程序（srt）启动，hub 只看到改写后的命令；打开记忆和 `llm.tools` 时还有记忆本身（`recall`） | `createYoyoHarness` 的 `executors` |
-| `Harness` | ctx 的参考实现（AI SDK 循环）。碎碎念和回复是同一个 harness 跑的两个 `AgentSpec` | `createYoyoHarness`、`agents.ts` |
+| `Harness` | ctx 的参考实现（AI SDK 循环）。碎碎念、回复和语音后处理是同一个 harness 跑的几个 `AgentSpec` | `createYoyoHarness`、`agents.ts` |
 | 编排 `Orchestrator` | yoyo 的编排器：协议的几样交给 ctx 的进程内队列（同一会话串行），加上拍子、让路、收件箱、到点 | `createYoyoOrchestrator` |
 | 模型 | ctx-models 按 `llm` 配置造的 AI SDK 模型，进程内对象放在 `AgentSpec.model` 里 | `createLanguageModel` |
 | 记忆 `MemoryStore`、`Memory` | `memory.enabled` 打开才有：`yoyo.db` 里 `memory_` 前缀的表（ctx-sqlite）；ctx-memory 的 `createMemory`。来源 `memory`（回复）和 `memory-whisper`（碎碎念）带画像和召回的事实，`recall` 工具只给回复；门控在拍子末尾，巩固在夜里，都在后台。主题、节律、命令见[记忆](memory.md) | `createYoyoMemory`、`memorySources` |
@@ -187,8 +190,9 @@ ctx 把一个 agent 拆成七个组件，每个一个协议，见 [ctx 仓库](h
 | 一轮 | `compose.ts` 拼成 `RunRequest`（`session`、`agent`、`prompt`、`record: false`、`signal`），交给编排器 `submit`，等 `done`；这一刻的事实由 harness 里的 builder 按 agent 的 `context` 收 | `whisperRequest`、`replyRequest` |
 | 碎碎念 | 指令是人设加语气；历史是上下文视图；事实放进最后一条临时用户消息（`context.facts.placement` 是 `prompt`），空一行，末尾「请再说一句碎碎念。」。`temperature` 0.8，不给工具。和视图里已有的句子重复就报错，这一次不说 | `generateWhisper` |
 | 回复 | 指令是回复人设加语气，事实追加在指令后（`placement` 是 `instructions`）；有搜索结果时最后加一条「搜索结果：\n…」。`temperature` 0.7；`llm.tools` 打开时给工具，最多 4 步 | `generateReply` |
+| 语音后处理 | 回复定稿以后、合成之前另跑的一轮：在自己的会话 `pet:<id>:voice` 上，里面一直是空的，不排主线程的队；最近 12 条对话、基调和原文写在提示里，不收事实。`temperature` 0.3，最多等 8 秒、不重试。什么时候用、怎么查见[运行时原则](runtime-principles.md)[^enhance] | `createSpeechEnhancer`、`VOICE_AGENT` |
 | 事实 | 两个 agent 放的位置不一样，写在各自的 `AgentSpec.context.facts` 里：碎碎念 `placement: 'prompt'`，回复 `placement: 'instructions'`。投影用缺省（`default`）；来源缺省全部，打开记忆时组装根给两份名单（`FactSources`），碎碎念收 `memory-whisper`、回复收 `memory`，其余来源两边都收。harness 直接用上下文的 builder，不再包一层 | `WHISPER_AGENT`、`REPLY_AGENT`、`createYoyoHarness` |
-| 记录 | 每一轮都是 `record: false`：用户这句、回复和 `ctx.run.*` 都不写。听到的话在跑回复之前由编排器 `recordUser`；合成、投喂、播放成功以后，导演才 `recordLine`；没说出口的句子不进上下文 | `orchestrator.ts`、`director.ts` |
+| 记录 | 每一轮都是 `record: false`：用户这句、回复和 `ctx.run.*` 都不写。听到的话在跑回复之前由编排器 `recordUser`；投喂成功以后，导演才 `recordLine`，语音没合成出来、没放完也记；没说出口的句子不进上下文 | `orchestrator.ts`、`director.ts` |
 | 报错 | `stopReason` 是 `error` 或 `aborted` 就报错。`RunResult.error`（`ErrorInfo`）带 `statusCode` 和 `responseBody`，`compose.ts` 抹掉 `llm.apiKey`、压成一行、截到 180 字，和 `describeError` 对抛出来的错误做的一样；有状态码时「模型接口返回 <状态码>：<正文片段>」，否则「模型没回：…」 | `compose.ts` |
 | 桌宠对话 | 每拍读 `GET /chat?rounds=200`，按幂等键 `pet:<ts>:<role>:<text>` 并进来，`source` 是 `dsh-pet`；已有的键由存储跳过。导入的条目 `at` 是过去，日志里排在写入的位置，投影和 `yoyo context tail` 按 `(at, seq)` 排回原来的位置（`compareEntries`） | `storePetChat` |
 | 网关 | 右键对话走 `startGateway({ accessToken, rewrite, fetch })`，本机随机端口：`fetch` 换成 yoyo 自己（`answeringFetch`），请求不转发出去，交给编排器的 `chat` / `petWhisper` 跑一轮，再按 Chat Completions 的格式回；`rewrite` 原样返回，只为让网关先检查正文。令牌、Host、Origin 的检查照旧由网关做。`channel-base`、`channel-token` 记进 kv，`yoyo chat sync` 用它重接。桌宠还没开时只重试 `bindChat`，每 30 秒一次。哪种 `llm.provider` 都行 | `startChannel`、`connectChannel` |
@@ -250,15 +254,16 @@ sequenceDiagram
   end
   Orch->>Dir: dress：大约四成配一张表情包（memes.enabled）
   Orch->>Dir: speak
-  Dir->>TTS: 合成，同一句走缓存
+  Dir->>TTS: 要放语音才合成（speech.autoplay；到点自己说的还要 speech.background），同一句走缓存；模型现写的先过 SpeechEnhancer 加标记；最多等 1.5 秒，没等到就先出字
   Dir->>Pet: POST /lock
   Dir->>Pet: POST /broadcast（anim: false）
   Dir->>Pet: POST /anim
   Dir->>DB: 行为记录、配音记录（sfx.enabled）
-  Note over Dir: 放配音（sfx.enabled），speech.autoplay 开着就用 afplay 播语音
+  Note over Dir: 放配音（sfx.enabled），语音到了就播：缓存用 afplay，现合成的边收边播
   Dir->>DB: 记进 3 小时窗口，天气只记日期
   Dir->>DB: recordLine：whisper 事件
   Dir->>Pet: POST /lock/release
+  Note over Dir: 语音来得慢的，这时等它到了再播
 ```
 
 模型配齐、`listen.enabled` 打开时，碎碎念说完编排器接着让导演听一句，见下一节。天气和提醒不听。
@@ -376,7 +381,7 @@ sequenceDiagram
 1. 纯逻辑放进 `src/features/<名字>/`，只依赖 `kernel`、`ports` 和 `app/config.ts` 的类型。时间、随机数、网络从参数传进来，测试放在旁边的 `*.test.ts`，不联网。
 2. 要存东西：表加在 `src/storage/db.ts` 的 `SCHEMA`（`CREATE TABLE IF NOT EXISTS`，老库启动时补上），接口加进 `src/ports/index.ts` 的 `Repos`，实现写在 `src/storage/repos.ts`。
 3. 要用外部能力：先在 `ports` 定接口，实现放进 `adapters`，见下一节。
-4. 要开口：舞台上的动作加在导演里，内部走 `speak`，先合成、再占锁投喂、播放、记行为和上下文。什么时候做由编排器定：定时做的事放进编排器的一拍（`tick`）。
+4. 要开口：舞台上的动作加在导演里，内部走 `speak`，占锁投喂、记行为和上下文、播放，语音来得慢就先出字、到了再放。什么时候做由编排器定：定时做的事放进编排器的一拍（`tick`）。
 5. 要跑模型：在 `src/brain/agents.ts` 加一个 agent 配置，在 `compose.ts` 拼这一轮的 `RunRequest`（`record: false`），经编排器 `submit`。说出口以后再由导演记。
 6. 新的配置项加进 `src/app/config.ts`，用文件里的 `text`、`flag`、`count` 这类写法：给缺省值，写错也按缺省值，老的 `config.json` 不受影响。
 7. 做过的事记一条行为：`repos.activity.record({ type: '…' })`，不写密钥。
@@ -385,8 +390,8 @@ sequenceDiagram
 
 以另一家语音合成为例：
 
-1. 在 `src/adapters/voice/` 写一个工厂，返回 `Synthesizer`：`synthesize(text, cue)` 返回音频文件路径，同一句（含情绪标签）走缓存。缓存放自己的目录，或者用不同的键，别覆盖 `~/.yoyo/speech-cache` 里 Fish 的 mp3。
-2. 在 `src/app/config.ts` 的 `speech` 里加选项（例如服务商名），给缺省值。`speechReady` 和 `assertDirectorReady`（驱动桌宠时）现在要求 Fish 的四项都填，一起改。
+1. 在 `src/adapters/voice/` 写一个工厂，返回 `Synthesizer`：`synthesize(text, cue)` 返回音频文件路径，同一句（含情绪标签）走缓存；`stream(text, cue)` 给缓存的路径，或者边合成边到的 mp3，不能流式的直接返回 `synthesize` 的结果。缓存放自己的目录，或者用不同的键，别覆盖 `~/.yoyo/speech-cache` 里 Fish 的 mp3。
+2. 在 `src/app/config.ts` 的 `speech` 里加选项（例如服务商名），给缺省值。`speechReady` 和 `assertDirectorReady`（驱动桌宠时）现在要求 Fish 的接口地址和密钥（`speechKey`：`speech.apiKey`，空着用环境变量 `FISH_API_KEY`），一起改。
 3. 在 `src/app/container.ts` 里按配置挑实现。编排器、导演和命令只认端口，不用改。
 4. 测试里网络和子进程从参数注入，照 `fish.test.ts` 写。
 
@@ -450,7 +455,7 @@ registry.addTool(
 
 ## 不接桌宠跑
 
-`"stage": "console"` 把台词打印成 `[动作] 文字`，不占锁，没有菜单、对话记忆和右键对话，工作状态是空的。语音可以不配：Fish 的四项没填齐就只出字。不在 macOS 上不播放声音、不做配音，按键助手也不起；`listen.enabled` 缺省是关的，听写要 macOS 的 ffmpeg。在任何机器上都能跑，用一个单独的数据目录和配置，就不会碰到平时的库：
+`"stage": "console"` 把台词打印成 `[动作] 文字`，不占锁，没有菜单、对话记忆和右键对话，工作状态是空的。语音可以不配：没有 Fish 的密钥就只出字。不在 macOS 上不播放声音、不做配音，按键助手也不起；`listen.enabled` 缺省是关的，听写要 macOS 的 ffmpeg。在任何机器上都能跑，用一个单独的数据目录和配置，就不会碰到平时的库：
 
 ```sh
 YOYO_HOME=/tmp/yoyo-dev YOYO_CONFIG=/tmp/yoyo-dev/config.json pnpm once
@@ -463,6 +468,7 @@ YOYO_HOME=/tmp/yoyo-dev YOYO_CONFIG=/tmp/yoyo-dev/config.json pnpm once
 [^context]: 上下文接线
 [^compose]: 一轮的请求
 [^agents]: agent 配置
+[^enhance]: 语音后处理
 [^harness]: Harness
 [^orchestrator]: 编排器
 [^mcp]: MCP 接线

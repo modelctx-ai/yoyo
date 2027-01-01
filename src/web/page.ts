@@ -768,6 +768,7 @@ function loadStatus() {
 var SWITCHES = [
   ["listen.enabled", "说完听你回应"],
   ["speech.autoplay", "放语音"],
+  ["speech.background", "自己开口时也放语音"],
   ["sfx.enabled", "动作音效"],
   ["weather.enabled", "傍晚报天气"],
   ["memes.enabled", "碎碎念配表情包"],

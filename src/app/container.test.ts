@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
-import { describe, test } from 'vite-plus/test';
+import { describe, onTestFinished, test, vi } from 'vite-plus/test';
 
 import { MockLanguageModelV4 } from 'ai/test';
 
@@ -94,6 +94,21 @@ describe('container', () => {
     });
     assert.ok(locked.tools && !locked.tools.has('change_setting') && !locked.tools.has('get_settings'));
     await locked.close();
+  });
+
+  test('模型和语音都配了才有语音后处理', async () => {
+    vi.stubEnv('FISH_API_KEY', '');
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const speech = { apiKey: 'fish-key' };
+    for (const [raw, expected] of [
+      [{ llm: LLM, speech }, true],
+      [{ speech }, false],
+      [{ llm: LLM }, false],
+    ] as const) {
+      const app = await createApp(parseConfig({ stage: 'console', ...raw }), tempPaths(), { logger: memoryLogger() });
+      assert.equal(app.enhancer !== null, expected);
+      await app.close();
+    }
   });
 
   test('overrides 换掉任意一项，null 也算', async () => {
@@ -481,7 +496,7 @@ describe('container', () => {
   });
 
   test('语音配齐用 Fish；macOS 上用 afplay 和配音', async () => {
-    const config = parseConfig({ stage: 'console', speech: { apiKey: 'fish-key', referenceId: 'ref' } });
+    const config = parseConfig({ stage: 'console', speech: { apiKey: 'fish-key' } });
     const app = await createApp(config, tempPaths(), { logger: memoryLogger(), platform: 'darwin' });
     assert.notEqual(app.synthesizer, silentSynthesizer);
     assert.notEqual(app.sfx, silentSfx);

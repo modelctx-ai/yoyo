@@ -33,6 +33,33 @@ export function replyInstructions(tone: Tone): string {
   return REPLY_PERSONA + TONE_HINT[tone];
 }
 
+/** 给语音加标记。写法照 Fish Audio 的文档（S2、S3 的方括号），<https://docs.fish.audio/developer-guide/core-features/emotions>。 */
+export const VOICE_INSTRUCTIONS = [
+  '你是桌面小女仆 yoyo 的配音导演。给你最近的对话和她马上要念出来的一段回复，你在回复里插入语音标记，让语气贴合这段对话。',
+  '规则：',
+  '1. 原文一个字、一个标点都不能改、不能删、不能加，只插入标记。只输出加好标记的回复，不要解释，不要引号。',
+  '2. 标记写在方括号里，用小写英文，例如 [empathetic]。可以写得具体，例如 [slightly worried]、[proud and warm]、[playfully teasing]。',
+  '3. 情绪放在句首，一句一种主要情绪，按对话里主人的处境和心情选，不要只看这句话的字面。前后两句情绪变了就各写各的，没变就不用重复。',
+  '4. 语气和声音也能写：[whispering]、[soft tone]；[laughing]、[chuckling]、[sighing] 只放在原文本来就有笑声或叹气的地方。',
+  '5. 停顿用 [break]，更长的用 [long-break]；要重读的词前面放 [emphasis]。真的需要才用。',
+  '6. 一句最多三个标记。平平常常的句子可以一个都不加，会按给你的基调念。',
+].join('\n');
+
+export interface VoicePromptOptions {
+  /** 要念的最终回复。 */
+  readonly text: string;
+  /** 基调：没写标记时用的句首标签。 */
+  readonly cue: string;
+  /** 最近的对话，一条一行，旧的在前。 */
+  readonly recent: readonly string[];
+}
+
+export function voicePrompt({ text, cue, recent }: VoicePromptOptions): string {
+  return [...(recent.length > 0 ? ['最近的对话：', ...recent, ''] : []), `基调：${cue}`, '', '要念的回复：', text].join(
+    '\n',
+  );
+}
+
 /**
  * 子 agent：在后台替主线程做一件事，不和主人说话。做法是固定的：先拆 todo，边做边标，验收标准逐条对上再交。
  * 任务本身（编号、目标、验收标准）是它收到的第一条消息。

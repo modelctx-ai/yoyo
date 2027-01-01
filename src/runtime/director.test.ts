@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, test } from 'vite-plus/test';
+import { describe, test, vi } from 'vite-plus/test';
 
 import {
   assistantEntry,
@@ -23,7 +23,7 @@ import { createYoyoHarness } from '../brain/harness.ts';
 import { LINES, REPEAT_WINDOW_MS } from '../features/whisper/catalog.ts';
 import { TONE_CUES } from '../kernel/tone.ts';
 import type { PetChatMessage, ScheduleItem } from '../kernel/types.ts';
-import type { Repos } from '../ports/index.ts';
+import type { Repos, SpeechEnhancer, Synthesizer } from '../ports/index.ts';
 import { createDirector, type Director } from './director.ts';
 import { createYoyoOrchestrator, type YoyoOrchestrator } from './orchestrator.ts';
 import {
@@ -76,6 +76,10 @@ interface RigOptions {
   readonly search?: string | Error;
   /** 用没配语音时的合成器：返回空路径。 */
   readonly silent?: boolean;
+  /** 换掉合成：语音边合成边到、来得慢、出错。 */
+  readonly stream?: Synthesizer['stream'];
+  /** 语音的后处理，缺省没有。 */
+  readonly enhancer?: SpeechEnhancer;
   readonly recordError?: Error;
 }
 
@@ -118,7 +122,10 @@ function rig(options: RigOptions = {}): Rig {
     paths,
     logger,
     host: fakeHost(calls, options.host),
-    synthesizer: options.silent ? silentSynthesizer : fakeSynthesizer(calls),
+    synthesizer: options.silent
+      ? silentSynthesizer
+      : { ...fakeSynthesizer(calls), ...(options.stream ? { stream: options.stream } : {}) },
+    ...(options.enhancer ? { enhancer: options.enhancer } : {}),
     player: fakePlayer(calls),
     sfx: fakeSfx(calls),
     recorder,
@@ -129,6 +136,7 @@ function rig(options: RigOptions = {}): Rig {
     context,
     model,
     now: () => now,
+    soundWaitMs: 20,
     rand: options.rand ?? (() => 0.99),
     confirm:
       options.confirm ??
@@ -152,6 +160,29 @@ function rig(options: RigOptions = {}): Rig {
     clock: () => now.getTime(),
   });
   return { calls, logger, repos, context, recorder, director, orchestrator, confirmed, now };
+}
+
+async function* threeBytes(): AsyncGenerator<Uint8Array> {
+  yield new Uint8Array(1);
+  yield new Uint8Array(2);
+}
+
+async function* broken(): AsyncGenerator<Uint8Array> {
+  yield new Uint8Array(1);
+  throw new Error('断了');
+}
+
+/** 自己开口说一句，返回放没放语音；没放的也不该合成。 */
+async function voiced(speech: Record<string, unknown>): Promise<boolean> {
+  const { calls, orchestrator } = rig({ config: { speech: { apiKey: 'k', ...speech } } });
+  await orchestrator.whisper(undefined, { background: true });
+  assert.ok(calls.includes('release'));
+  const played = calls.some((call) => call.startsWith('play:'));
+  assert.equal(
+    calls.some((call) => call.startsWith('synth:')),
+    played,
+  );
+  return played;
 }
 
 function types(repos: Repos): string[] {
@@ -224,6 +255,36 @@ describe('director：说、听、提醒（碎碎念和听一句经编排器）',
     assert.ok(logger.lines.includes(`${line.tone} ${line.action} ${line.text.length}字`));
   });
 
+  test('边合成边到的语音：第一段来得快就和字一起出，其余边收边播', async () => {
+    const { calls, orchestrator } = rig({ stream: async () => threeBytes() });
+    await orchestrator.whisper();
+    assert.deepEqual(calls.slice(-2), ['stream:3', 'release']);
+  });
+
+  test('语音来得慢：先出字、记下、放开舞台，声音到了再放', async () => {
+    const sound = Promise.withResolvers<AsyncIterable<Uint8Array>>();
+    const { calls, context, orchestrator } = rig({ stream: () => sound.promise });
+    const speaking = orchestrator.whisper();
+    await vi.waitFor(() => assert.equal(calls.at(-1), 'release'));
+    assert.equal((await context.entries()).length, 1);
+    sound.resolve(threeBytes());
+    await speaking;
+    assert.deepEqual(calls.slice(-2), ['release', 'stream:3']);
+  });
+
+  test('语音没合成出来、放不出来：照样出字、记下，只记一行', async () => {
+    for (const [stream, warning] of [
+      [() => Promise.reject(new Error('语音接口返回 503')), '语音没合成出来，只出字：语音接口返回 503'],
+      [async () => broken(), '语音没放完：断了'],
+    ] as const) {
+      const { calls, context, logger, orchestrator } = rig({ stream });
+      const result = await orchestrator.whisper();
+      assert.ok(calls.includes(`broadcast:${result?.line.text}`));
+      assert.equal((await context.entries()).length, 1);
+      assert.ok(logger.lines.includes(warning), logger.lines.join('\n'));
+    }
+  });
+
   test('speech.autoplay 关掉时只出字，不播语音', async () => {
     const { calls, orchestrator } = rig({ config: { speech: { apiKey: 'k', referenceId: 'r', autoplay: false } } });
     await orchestrator.whisper();
@@ -232,6 +293,12 @@ describe('director：说、听、提醒（碎碎念和听一句经编排器）',
       false,
     );
     assert.ok(calls.includes('release'));
+  });
+
+  test('自己开口的缺省只出字，也不合成；speech.background 打开才放语音，speech.autoplay 关掉都不放', async () => {
+    assert.equal(await voiced({}), false);
+    assert.equal(await voiced({ background: true }), true);
+    assert.equal(await voiced({ background: true, autoplay: false }), false);
   });
 
   test('碎碎念有时带上一张表情包', async () => {
@@ -514,6 +581,50 @@ describe('director：说、听、提醒（碎碎念和听一句经编排器）',
     const result = await orchestrator.whisper();
     assert.equal(await director.playForeign(result?.line.text ?? ''), false);
     assert.equal(await director.playForeign('   '), false);
+  });
+
+  test('要念的回复先过语音后处理：标记只拿去合成，气泡、记录和上下文里只有字', async () => {
+    const seen: unknown[] = [];
+    const enhancer: SpeechEnhancer = {
+      enhance: async (text, options) => {
+        seen.push([text, options]);
+        return `[empathetic] ${text}`;
+      },
+    };
+    const { calls, context, director, orchestrator, repos } = rig({
+      enhancer,
+      model: mockModel('先歇一会儿吧'),
+      heard: '测试又挂了',
+      host: { chat: async () => [{ role: 'user', content: '好累', ts: 1 }] },
+    });
+    await orchestrator.listen();
+    assert.ok(calls.includes('broadcast:先歇一会儿吧'));
+    assert.ok(calls.includes('synth:[happy] [empathetic] 先歇一会儿吧'));
+    await director.playForeign('抱抱');
+    assert.deepEqual(seen, [
+      ['先歇一会儿吧', { cue: TONE_CUES.lively }],
+      ['抱抱', { cue: TONE_CUES.lively, asked: '好累' }],
+    ]);
+    assert.equal(JSON.stringify([await context.entries(), repos.activity.list(100)]).includes('empathetic'), false);
+  });
+
+  test('预制台词和不放语音的回复不过语音后处理', async () => {
+    const enhancer: SpeechEnhancer = { enhance: () => Promise.reject(new Error('不该用到')) };
+    const preset = rig({ enhancer });
+    await preset.orchestrator.whisper();
+    assert.ok(preset.calls.some((call) => call.startsWith('play:')));
+    const muted = rig({
+      enhancer,
+      model: mockModel('先歇一会儿吧'),
+      heard: '测试又挂了',
+      config: { speech: { apiKey: 'k', autoplay: false } },
+    });
+    await muted.orchestrator.listen();
+    assert.ok(muted.calls.includes('broadcast:先歇一会儿吧'));
+    assert.deepEqual(
+      [preset.logger.lines, muted.logger.lines].flat().filter((line) => line.includes('不该用到')),
+      [],
+    );
   });
 
   test('speech.autoplay 关掉时桌宠的回复不念', async () => {

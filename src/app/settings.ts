@@ -93,6 +93,7 @@ export const SETTINGS = {
     editor: 'owner',
   }),
   'speech.autoplay': toggle('说话时放语音', 'live', 'agent'),
+  'speech.background': toggle('没人叫、自己开口时也放语音', 'live', 'agent'),
   'sfx.enabled': toggle('每个动作配一段很轻的音效', 'live', 'agent'),
   'weather.enabled': toggle('工作日傍晚报天气', 'live', 'agent'),
   'memes.enabled': toggle('碎碎念时配表情包', 'live', 'agent'),
