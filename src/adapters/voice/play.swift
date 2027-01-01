@@ -23,6 +23,13 @@ final class Player {
     private let lock = NSLock()
     /// 排进去、还没放完的缓冲区个数；播放线程会减
     private var pending = 0
+    /// 都收到了，在等放完
+    private var finishing = false
+    private var isFinishing: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return finishing
+    }
     let stopped = DispatchSemaphore(value: 0)
 
     func fail(_ message: String) -> Never {
@@ -61,7 +68,8 @@ final class Player {
             var running: UInt32 = 0
             var size = UInt32(MemoryLayout<UInt32>.size)
             AudioQueueGetProperty(queue, kAudioQueueProperty_IsRunning, &running, &size)
-            if running == 0 { Unmanaged<Player>.fromOpaque(me!).takeUnretainedValue().stopped.signal() }
+            let player = Unmanaged<Player>.fromOpaque(me!).takeUnretainedValue()
+            if running == 0 && player.isFinishing { player.stopped.signal() }
         }, me), "盯不了播放队列")
     }
 
@@ -82,7 +90,8 @@ final class Player {
         pending += 1
         lock.unlock()
         if running && drained {
-            check(AudioQueuePause(queue), "停不下来")
+            // 不能只是暂停：队列的时间还在走，晚到的声音开头会被当成过去的丢掉。停掉再开，时间从头算
+            check(AudioQueueStop(queue, true), "停不下来")
             running = false
             waiting = 0
         }
@@ -108,6 +117,9 @@ final class Player {
     func finish() {
         guard let queue, total > 0 else { fail("没有声音") }
         if !running { start(queue) }
+        lock.lock()
+        finishing = true
+        lock.unlock()
         check(AudioQueueFlush(queue), "放不完")
         check(AudioQueueStop(queue, false), "放不完")
         // 播放设备卡住时别一直占着桌宠
