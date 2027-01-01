@@ -74,6 +74,9 @@ echo "听到：$(tr -d '\n' <"$work/out.txt")"
 echo "-- 按键助手"
 file "$lib/bin/yoyo-hotkey" | grep -q "Mach-O" || fail "按键助手不是 macOS 程序"
 
+echo "-- 播放助手"
+"$(dirname "${BASH_SOURCE[0]}")/play-check.sh" "$lib/bin/yoyo-play" || fail "播放助手不对"
+
 echo "-- yoyo 说一句（控制台舞台）"
 export YOYO_HOME="$work/home"
 mkdir -p "$YOYO_HOME"

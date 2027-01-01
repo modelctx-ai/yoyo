@@ -80,7 +80,7 @@ import { createRepos } from '../storage/repos.ts';
 import { startWeb, type WebServer } from '../web/server.ts';
 import { loadAgentProfiles } from './agents.ts';
 import { createCliRunner } from './cli.ts';
-import { derived, liveConfig, speechReady, type AnysearchConfig, type Config } from './config.ts';
+import { derived, liveConfig, speechKey, speechReady, type AnysearchConfig, type Config } from './config.ts';
 import { consoleLogger, errorText } from './log.ts';
 import { settingsAccess } from './settings.ts';
 import type { Paths } from './paths.ts';
@@ -192,10 +192,17 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
   // 语音没配齐就只出字；不是 macOS 就不播放，也不做配音
   const synthesizer = use('synthesizer', () =>
     speechReady(config.speech)
-      ? createFishSynthesizer({ speech: config.speech, cacheDir: paths.speechCacheDir })
+      ? createFishSynthesizer({
+          speech: { ...config.speech, apiKey: speechKey(config.speech) },
+          cacheDir: paths.speechCacheDir,
+        })
       : silentSynthesizer,
   );
-  const player = use('player', () => (mac ? createAfplayPlayer() : createSilentPlayer(logger)));
+  const player = use('player', () =>
+    mac
+      ? createAfplayPlayer({ helper: { bin: paths.playBin, source: paths.playSource }, logger })
+      : createSilentPlayer(logger),
+  );
   const sfx = use('sfx', () => (mac ? createSfxPlayer({ dir: paths.sfxDir, player }) : silentSfx));
   const recorder = use('recorder', () => createFfmpegRecorder({ device: config.listen.device }));
   const transcriber = use('transcriber', () =>

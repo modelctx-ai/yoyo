@@ -18,6 +18,7 @@ node="$lib/node/bin/node"
 home="${YOYO_HOME:-$HOME/.yoyo}"
 export YOYO_CONFIG="${YOYO_CONFIG:-$home/config.json}"
 export YOYO_HOTKEY="${YOYO_HOTKEY:-$lib/bin/yoyo-hotkey}"
+export YOYO_PLAY="${YOYO_PLAY:-$lib/bin/yoyo-play}"
 export DSH_PET_ELECTRON_PATH="${DSH_PET_ELECTRON_PATH:-$lib/electron/Electron.app/Contents/MacOS/Electron}"
 # 桌宠经 yoyo 的 pet 入口开：先按配置排好右键菜单，再交给包里打过补丁的 dsh-pet
 export YOYO_PET_ENTRY="${YOYO_PET_ENTRY:-$lib/dsh-pet/lib/standalone.js}"
@@ -59,7 +60,7 @@ ensure_config() {
   cp "$root/config.example.json" "$YOYO_CONFIG"
   chmod 600 "$YOYO_CONFIG"
   echo "示例配置放到了 $YOYO_CONFIG"
-  echo "填上 Fish Audio 的 speech.apiKey 和 speech.referenceId，再启动一次。"
+  echo "填上 Fish Audio 的 speech.apiKey（或者设环境变量 FISH_API_KEY），再启动一次。"
   exit 1
 }
 

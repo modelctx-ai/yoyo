@@ -20,7 +20,7 @@ status: stable
 * 开关只认 `true`、`false` 和字符串 `"true"`、`"false"`，别的按缺省值；选项写错或空着也按缺省值。
 * `mcpServers` 里写错的服务器（没有 `command` 也没有 `url`）启动时跳过，记一行。
 * `sandbox` 写错的字段按缺省；但沙箱打开了却启动不了时，要放进沙箱的服务器都不启动，见[把 MCP 服务器关进沙箱](#把-mcp-服务器关进沙箱)。
-* `speech.model`、`speech.referenceId` 原样保留，不去空白。
+* `speech.model`、`speech.referenceId` 原样保留，不去空白；空着按缺省值。
 
 # 开关
 
@@ -59,8 +59,9 @@ status: stable
 | `pet.menu.hide`                            | `["open-site", "show-balance", "whisper"]`       | 藏起来的桌宠自带菜单项，写 `[]` 全留着；见[右键菜单](#右键菜单)                                     |
 | `pet.menu.top`                             | `true`                                           | yoyo 的菜单项放第一层；`false` 收进「更多」                                                         |
 | `intervalSec`                              | `300`                                            | 日常碎碎念的间隔，最少 60；没配 `pace.decision`、或决策模型这次没判成时用它，见[碎碎念的间隔](#碎碎念的间隔) |
-| `speech.apiKey`、`speech.referenceId`      | 空                                               | Fish Audio 的密钥和声音；驱动桌宠时必填，控制台模式没填就只出字                                     |
-| `speech.baseUrl`、`speech.model`           | `https://api.fish.audio/v1/tts`、`s2.1-pro-free` | Fish Audio 的接口和模型                                                                             |
+| `speech.apiKey`                            | 空                                               | Fish Audio 的密钥，空着用环境变量 `FISH_API_KEY`；驱动桌宠时两处至少有一处，控制台模式都没有就只出字，见[语音的密钥](#语音的密钥) |
+| `speech.referenceId`                       | `4e10e825e7704106af8e3168907d90ec`               | Fish Audio 的声音                                                                                   |
+| `speech.baseUrl`、`speech.model`           | `https://api.fish.audio/v1/tts`、`s3-pro-free`   | Fish Audio 的接口和模型                                                                             |
 | `speech.autoplay`                          | `true`                                           | `false` 只出字，不放语音                                                                            |
 | `speech.tone`                              | `lively`                                         | 朗读右键对话回复用的语气                                                                            |
 | `llm.provider`                             | `openai-compatible`                              | 或 `anthropic`；两种右键对话都由 yoyo 回答                                                          |
@@ -374,6 +375,18 @@ yoyo config undo                     # 撤销最近一次逐项修改
 * 工作台侧栏「下一句碎碎念」后面会带一句原因，例如「主人在忙，隔 30 分钟」「按固定间隔」；每次挑的结果也记在轨迹里。
 * 密钥和 `llm.apiKey` 一样只留在本机，报错和记录里都抹掉。
 
+# 语音的密钥
+
+从源码运行时放在环境变量里，写进 `~/.zshrc`，新开一个终端再启动：
+
+```sh
+export FISH_API_KEY="<密钥>"
+```
+
+yoyo.app 从访达打开，读不到 `~/.zshrc`：在工作台的「设置」里填语音的密钥，或者填 `~/.yoyo/config.json` 的 `speech.apiKey`。
+
+`speech.apiKey` 填了就用它，环境变量不管用。环境变量改了要重启 yoyo；它不会写进 `config.json`，工作台里也看不到。
+
 # 环境变量
 
 | 变量               | 作用                                                                                                           |
@@ -383,3 +396,5 @@ yoyo config undo                     # 撤销最近一次逐项修改
 | `YOYO_PET_RUNTIME` | 桌宠运行状态文件，缺省 `~/.dsh/dsh-pet/standalone-runtime.json`                                                |
 | `YOYO_WHISPER`     | `whisper-cli` 的位置                                                                                           |
 | `YOYO_HOTKEY`      | 编好的按键助手；不设就第一次启动时用 `swiftc` 编到数据目录的 `bin/yoyo-hotkey`。安装包的启动脚本指向包里带的 |
+| `YOYO_PLAY`        | 编好的播放助手（边收边播语音）；不设就第一次说话时用 `swiftc` 在后台编到数据目录的 `bin/yoyo-play`。安装包的启动脚本指向包里带的 |
+| `FISH_API_KEY`     | Fish Audio 的密钥，`speech.apiKey` 空着时用，见[语音的密钥](#语音的密钥) |

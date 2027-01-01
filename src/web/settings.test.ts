@@ -77,7 +77,7 @@ describe('管理页改配置', () => {
     const before = readFileSync(file, 'utf8');
     assert.throws(() => saveText(file, '{'), /^Error: 不是合法的 JSON/);
     assert.throws(() => saveText(file, '[]'), { message: '整份配置要是一个对象' });
-    assert.throws(() => saveText(file, JSON.stringify({ stage: 'dsh-pet' })), /speech\.\w+ 还空着/);
+    assert.throws(() => saveText(file, JSON.stringify({ stage: 'dsh-pet' })), /没有 Fish Audio 的密钥/);
     assert.equal(readFileSync(file, 'utf8'), before, '一个字都没改');
   });
 
@@ -215,7 +215,7 @@ describe('管理页改配置', () => {
     const file = configFile();
     const before = readFileSync(file, 'utf8');
     const dsh = configFile({ stage: 'dsh-pet', speech: { apiKey: 'k', referenceId: 'r' } });
-    assert.throws(() => saveFields(dsh, { 'speech.referenceId': '' }), /speech\.referenceId 还空着/);
+    assert.throws(() => saveFields(dsh, { 'speech.apiKey': '' }), /没有 Fish Audio 的密钥/);
     assert.equal(read(dsh)['stage'], 'dsh-pet');
     assert.equal((read(dsh).speech as { referenceId: string }).referenceId, 'r', '没存');
 

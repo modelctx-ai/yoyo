@@ -24,7 +24,7 @@
 
 到 [Releases](https://github.com/modelctx-ai/yoyo/releases) 下载自己 Mac 的 dmg（Apple 芯片 `macos-arm64`，Intel `macos-x86_64`），把 yoyo 拖进「应用程序」。包里带着桌宠、Node、录音和听写，不用另外安装。
 
-第一次打开会生成 `~/.yoyo/config.json`，填上 Fish Audio 的 `apiKey` 和 `referenceId` 再打开一次：桌宠出来，yoyo 的窗口里是工作台。有新版本时 yoyo 会问你，点一下就换上。没经过 Apple 公证，第一次打开要在「系统设置 → 隐私与安全性」里点「仍要打开」，见[安装与运行](docs/product/getting-started.md#安装包)。
+第一次打开会生成 `~/.yoyo/config.json`，填上 Fish Audio 的 `apiKey` 再打开一次：桌宠出来，yoyo 的窗口里是工作台。有新版本时 yoyo 会问你，点一下就换上。没经过 Apple 公证，第一次打开要在「系统设置 → 隐私与安全性」里点「仍要打开」，见[安装与运行](docs/product/getting-started.md#安装包)。
 
 说完要不要听你回应、报不报天气、配不配表情包和音效，都是 `config.json` 里的开关。
 
@@ -34,7 +34,7 @@
 git clone https://github.com/modelctx-ai/ctx ../ctx
 pnpm -C ../ctx install && pnpm -C ../ctx build
 pnpm install
-cp config.example.json config.json   # 填上 Fish Audio 的 apiKey 和 referenceId
+cp config.example.json config.json   # 填上 Fish Audio 的 apiKey，或者设环境变量 FISH_API_KEY
 pnpm pet                             # 另开一个终端：桌宠
 pnpm start
 ```

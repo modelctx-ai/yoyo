@@ -14,6 +14,11 @@ describe('paths', () => {
     );
   });
 
+  test('播放助手也一样：缺省在 bin/，YOYO_PLAY 指向编好的', () => {
+    assert.equal(resolvePaths({ YOYO_HOME: '/tmp/h' }).playBin, join('/tmp/h', 'bin', 'yoyo-play'));
+    assert.equal(resolvePaths({ YOYO_PLAY: '/opt/yoyo-play' }).playBin, '/opt/yoyo-play');
+  });
+
   test('配置文件缺省在根目录，YOYO_CONFIG 可以换', () => {
     const paths = resolvePaths({ YOYO_HOME: '/tmp/yoyo-home' });
     assert.equal(paths.configFile, join(paths.root, 'config.json'));

@@ -30,6 +30,7 @@ import type {
   Recorder,
   Repos,
   SfxPlayer,
+  SpeechAudio,
   Synthesizer,
   Transcriber,
   UrlOpener,
@@ -70,7 +71,7 @@ export interface Director {
   choose(now?: Date): Promise<Line | null>;
   /** 碎碎念大约四成配一张表情包；天气和提醒不配，`memes.enabled` 关了都不配。 */
   dress(line: Line): Line;
-  /** 先在锁外合成，再占锁投喂、点播、配音（`sfx.enabled`）、播放；说出口以后记进窗口和上下文。 */
+  /** 先在锁外等第一段声音，再占锁投喂、点播、配音（`sfx.enabled`）、播放；说出口以后记进窗口和上下文。 */
   speak(line: Line, now?: Date): Promise<void>;
   /** 侧耳听一句，交给主人确认。null：没听到；''：取消了。 */
   hear(): Promise<string | null>;
@@ -125,10 +126,14 @@ export function createDirector(deps: DirectorDeps): Director {
     }
   }
 
-  /** 先合成（锁外），再占住舞台投喂、点播；占着舞台时记行为、配音、播语音、记进窗口和上下文。 */
+  function play(audio: SpeechAudio): Promise<void> {
+    return typeof audio === 'string' ? player.play(audio) : player.stream(audio);
+  }
+
+  /** 先等第一段声音（锁外），再占住舞台投喂、点播；占着舞台时记行为、配音、播语音、记进窗口和上下文。 */
   async function speak(line: Line, now = clock()): Promise<void> {
     own(line.text);
-    const file = await synthesizer.synthesize(line.text, line.cue);
+    const audio = await synthesizer.stream(line.text, line.cue);
     const stage = {
       text: line.text,
       durationMs: bubbleMs(line.text),
@@ -143,8 +148,8 @@ export function createDirector(deps: DirectorDeps): Director {
         sfx.play(line.action);
         repos.activity.record({ type: 'sfx', action: line.action });
       }
-      // 没配语音时没有文件，只出字
-      if (file && live.get().speech.autoplay) await player.play(file);
+      // 没配语音时没有声音，只出字
+      if (audio && live.get().speech.autoplay) await play(audio);
       if (line.kind === 'weather') writeWeatherStamp(repos.kv, localDateKey(now));
       else repos.spoken.remember(line.text, now.getTime(), REPEAT_WINDOW_MS);
       await recordLine(context, line, now.getTime());
@@ -230,11 +235,11 @@ export function createDirector(deps: DirectorDeps): Director {
     if (!trimmed || owned.has(trimmed)) return false;
     own(trimmed);
     const cue = TONE_CUES[live.get().speech.tone ?? 'lively'];
-    const file = await synthesizer.synthesize(trimmed, cue);
-    if (!file) return false;
+    const audio = await synthesizer.stream(trimmed, cue);
+    if (!audio) return false;
     logger.info(`对话朗读 ${trimmed.length}字`);
     repos.activity.record({ type: 'chat-voice', text: trimmed });
-    await player.play(file);
+    await play(audio);
     return true;
   }
 

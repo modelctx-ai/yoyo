@@ -76,6 +76,8 @@ interface RigOptions {
   readonly search?: string | Error;
   /** 用没配语音时的合成器：返回空路径。 */
   readonly silent?: boolean;
+  /** 语音边合成边到，不是现成的文件。 */
+  readonly streaming?: boolean;
   readonly recordError?: Error;
 }
 
@@ -118,7 +120,9 @@ function rig(options: RigOptions = {}): Rig {
     paths,
     logger,
     host: fakeHost(calls, options.host),
-    synthesizer: options.silent ? silentSynthesizer : fakeSynthesizer(calls),
+    synthesizer: options.silent
+      ? silentSynthesizer
+      : { ...fakeSynthesizer(calls), ...(options.streaming ? { stream: async () => threeBytes() } : {}) },
     player: fakePlayer(calls),
     sfx: fakeSfx(calls),
     recorder,
@@ -152,6 +156,11 @@ function rig(options: RigOptions = {}): Rig {
     clock: () => now.getTime(),
   });
   return { calls, logger, repos, context, recorder, director, orchestrator, confirmed, now };
+}
+
+async function* threeBytes(): AsyncGenerator<Uint8Array> {
+  yield new Uint8Array(1);
+  yield new Uint8Array(2);
 }
 
 function types(repos: Repos): string[] {
@@ -222,6 +231,12 @@ describe('director：说、听、提醒（碎碎念和听一句经编排器）',
     );
     assert.deepEqual(shape(await context.entries()), [`whisper:${line.text}`]);
     assert.ok(logger.lines.includes(`${line.tone} ${line.action} ${line.text.length}字`));
+  });
+
+  test('边合成边到的语音：等到第一段就上台，其余边收边播', async () => {
+    const { calls, orchestrator } = rig({ streaming: true });
+    await orchestrator.whisper();
+    assert.deepEqual(calls.slice(-2), ['stream:3', 'release']);
   });
 
   test('speech.autoplay 关掉时只出字，不播语音', async () => {

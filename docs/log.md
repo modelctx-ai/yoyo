@@ -1,5 +1,9 @@
 # 文档更新记录
 
+## 2027-01-01
+
+* **更新** 语音缺省用 Fish Audio 的 `s3-pro-free` 和一个缺省声音，密钥可以放在环境变量 `FISH_API_KEY`，现合成的句子边合成边播。[配置](product/configuration.md)的选项表和环境变量表跟上，新加「语音的密钥」一节；[安装与运行](product/getting-started.md)和 README 不再要求填 `referenceId`，写明播放助手怎么编译；[功能介绍](product/overview.md)、[数据](product/data.md)跟上。[运行时原则](tech/runtime-principles.md)的语音一条写明边收边播、断了怎么办、助手不能用时退回 `afplay`；[架构](tech/architecture.md)的目录、碎碎念的时序图和「给端口加一个实现」加 `stream`；[发版](tech/release.md)的安装包内容、环境变量和冒烟测试加播放助手；[开发](tech/development.md)的 CI 一节加 `macos.yml`。
+
 ## 2026-11-20
 
 * **更新** 跟上 ctx 在 modelctx-ai/ctx#53–#61 里、上次没跟的三处。[记忆](tech/memory.md)：`forget` 改走 ctx 的 `Memory.forget`（`forgetFact`），画像的历史版本一起删掉、按剩下的事实当场写一版，不再等夜里整理；命令表和运行时原则第 5 条跟上，「程序不能真删除」那句改成 yoyo 只退役、不用 ctx 的 `procedures.forget`。[管理页](tech/web.md)的 `DELETE /api/memory/facts/:id` 和「只做命令行也能做的事」一段跟上；日常使用的 `forget` 一条写明画像当场改、你改过的画像也会被换掉。

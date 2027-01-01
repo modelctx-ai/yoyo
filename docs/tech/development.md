@@ -32,7 +32,7 @@ sources:
 * pnpm 10，版本由 `package.json` 的 `packageManager` 固定。
 * 测试、lint、格式和类型检查用 [Vite+](https://viteplus.dev/)（`vite-plus`，命令 `vp`），配置在 `vite.config.ts`。[^vite]
 * `docs/` 不归格式化管；`README.md` 归，改完跑一次 `pnpm format`。
-* macOS 上用到的系统命令：播放 `afplay`，录音 `ffmpeg`（avfoundation），粘贴板 `pbpaste`，确认页 `open`，按键助手用 `swiftc` 编译；听写用 whisper.cpp 的 `whisper-cli`，模型第一次用时下载到 `~/.yoyo/models/ggml-<asr.model>.bin`。别的系统换成静音和空实现，见[架构](architecture.md#目录)。安装包里这些程序都带着（`afplay`、`pbpaste`、`open` 是系统自带的），见[发版](release.md#各部分)。
+* macOS 上用到的系统命令：播放 `afplay`，录音 `ffmpeg`（avfoundation），粘贴板 `pbpaste`，确认页 `open`，按键助手、播放助手用 `swiftc` 编译；听写用 whisper.cpp 的 `whisper-cli`，模型第一次用时下载到 `~/.yoyo/models/ggml-<asr.model>.bin`。别的系统换成静音和空实现，见[架构](architecture.md#目录)。安装包里这些程序都带着（`afplay`、`pbpaste`、`open` 是系统自带的），见[发版](release.md#各部分)。
 
 # 脚本
 
@@ -76,6 +76,8 @@ dsh-pet 用 npm 上上游发的版本，钉在两处，版本要一致：根目�
 # CI
 
 `.github/workflows/ci.yml` 在每次推送和 PR 上跑：把 yoyo 和 ctx 并排检出（ctx 取 `main` 的最新提交，不固定版本，所以 ctx 的不兼容改动会直接让 yoyo 的 CI 变红），构建 ctx，`pnpm install --frozen-lockfile`，再 `vp check --deny-warnings` 和 `pnpm test`；最后 `pnpm pack:app`，把产物拷到仓库外说一句，确认还打得出、跑得起来；再按锁文件 deploy 一份打过补丁的 dsh-pet，经打出来的 `pet.mjs` 开到帮助为止。[^ci]
+
+改了 `src/` 里的 Swift 时另有 `.github/workflows/macos.yml` 在 macOS 上把两个助手编一遍，再让播放助手真的边收边放一段。
 
 推 `v*` tag 时另有 `.github/workflows/release.yml` 打 macOS 安装包，见[发版](release.md)。
 

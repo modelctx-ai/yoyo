@@ -17,7 +17,7 @@ status: stable
 | 命令     | 打开 yoyo.app；终端里 `yoyo <领域>` | `pnpm start`、`pnpm yoyo <领域>`                              |
 | 更新     | app 里点「更新并重开」              | `git pull`                                                    |
 
-两种都要 Fish Audio 的密钥和声音 ID。想让模型现写碎碎念、回复你，再准备一个模型（OpenAI 兼容接口或 Anthropic）；想让它提问前先搜一下，再准备本机的 anysearch。
+两种都要 Fish Audio 的密钥。想让模型现写碎碎念、回复你，再准备一个模型（OpenAI 兼容接口或 Anthropic）；想让它提问前先搜一下，再准备本机的 anysearch。
 
 # 安装包
 
@@ -25,7 +25,7 @@ status: stable
 
 1. 到 [Releases](https://github.com/modelctx-ai/yoyo/releases) 下载自己 Mac 对应的 dmg，打开，把 yoyo 拖进「应用程序」。Apple 芯片（M1 及以后）下 `yoyo-<版本>-macos-arm64.dmg`，Intel 芯片下 `yoyo-<版本>-macos-x86_64.dmg`；不确定就点左上角苹果菜单「关于本机」，看「芯片」还是「处理器」。下错了打不开，换一个就行。
 2. 打开 yoyo。它没经过 Apple 公证，第一次会被系统拦下：到「系统设置 → 隐私与安全性」，在最下面点「仍要打开」，以后不再问。
-3. 第一次打开会把示例配置放到 `~/.yoyo/config.json`，然后提示没跑起来。点「打开配置」，填上 `speech.apiKey` 和 `speech.referenceId`。想让模型现写，再填 `llm` 的 `baseUrl`、`apiKey`、`model`。
+3. 第一次打开会把示例配置放到 `~/.yoyo/config.json`，然后提示没跑起来。点「打开配置」，填上 `speech.apiKey`。想让模型现写，再填 `llm` 的 `baseUrl`、`apiKey`、`model`。
 4. 存好，再打开 yoyo：桌宠出来、开口说话，yoyo 的窗口里是[工作台](usage.md#工作台)。
 
 * 关掉窗口，桌宠和 yoyo 照旧在。点 Dock 上的 yoyo、右键桌宠的「管理」都能再打开。退出 yoyo（⌘Q）时桌宠一起关。
@@ -89,7 +89,7 @@ pnpm install
 cp config.example.json config.json
 ```
 
-至少填上 `speech.apiKey` 和 `speech.referenceId`。想让模型写碎碎念、回复你，再填 `llm` 的 `baseUrl`、`apiKey`、`model`。`config.json` 不进版本库。
+Fish Audio 的密钥放在环境变量 `FISH_API_KEY` 里，或者填 `speech.apiKey`，见[语音的密钥](configuration.md#语音的密钥)。想让模型写碎碎念、回复你，再填 `llm` 的 `baseUrl`、`apiKey`、`model`。`config.json` 不进版本库。
 
 ## 启动桌宠
 
@@ -110,7 +110,7 @@ pnpm pet
 | `pnpm bake`  | 把固定台词预先合成好，之后开口更快                       |
 | `pnpm yoyo`  | 命令行，见[日常使用](usage.md)                           |
 
-第一次用按键 Control+Option+Y 时，系统会要求给终端「辅助功能」权限。按键助手第一次启动时用 `swiftc` 编译，要装 Xcode 命令行工具。
+第一次用按键 Control+Option+Y 时，系统会要求给终端「辅助功能」权限。按键助手第一次启动时用 `swiftc` 编译，要装 Xcode 命令行工具。边收边播的播放助手也一样，第一次说话时在后台编；没编成就等整句合成完再放。
 
 # 开关
 

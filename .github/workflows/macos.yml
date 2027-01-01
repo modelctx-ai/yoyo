@@ -1,0 +1,26 @@
+name: macOS helpers
+
+# 按键助手和播放助手是 Swift 写的，只有 macOS 编得了：改到它们时在 macOS 上编一遍，播放助手再真的放一段。
+on:
+  push:
+    paths: ['src/**/*.swift', 'scripts/release/play-check.sh', '.github/workflows/macos.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  helpers:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 编译
+        run: |
+          swiftc -O -target arm64-apple-macos12.0 -o "$RUNNER_TEMP/yoyo-hotkey" src/adapters/platform/hotkey.swift
+          swiftc -O -target arm64-apple-macos12.0 -o "$RUNNER_TEMP/yoyo-play" src/adapters/voice/play.swift
+      - name: 边收边播
+        run: |
+          brew install --quiet lame
+          say -o "$RUNNER_TEMP/a.aiff" "hello, this is yoyo, speaking while the rest of this sentence is still on its way"
+          lame --quiet -b 128 "$RUNNER_TEMP/a.aiff" "$RUNNER_TEMP/a.mp3"
+          scripts/release/play-check.sh "$RUNNER_TEMP/yoyo-play" "$RUNNER_TEMP/a.mp3"

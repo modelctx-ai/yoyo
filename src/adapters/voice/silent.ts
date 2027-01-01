@@ -5,6 +5,9 @@ export const silentSynthesizer: Synthesizer = {
   async synthesize() {
     return '';
   },
+  async stream() {
+    return '';
+  },
 };
 
 /** 没有 afplay 的系统上用：不播放。第一次要播时记一行，之后不再提。 */
@@ -17,6 +20,9 @@ export function createSilentPlayer(logger: Logger): AudioPlayer {
   };
   return {
     async play() {
+      tell();
+    },
+    async stream() {
       tell();
     },
     fire() {

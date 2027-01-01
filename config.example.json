@@ -13,8 +13,8 @@
   "speech": {
     "baseUrl": "https://api.fish.audio/v1/tts",
     "apiKey": "",
-    "model": "s2.1-pro-free",
-    "referenceId": "",
+    "model": "s3-pro-free",
+    "referenceId": "4e10e825e7704106af8e3168907d90ec",
     "autoplay": true
   },
   "llm": {

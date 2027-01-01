@@ -103,7 +103,7 @@ describe('盯 config.json', () => {
       // 驱动桌宠却没配语音：常驻进程起不来，不换
       write(file, { ...BASE, stage: 'dsh-pet' });
       await waitFor(() => logger.lines.length === 2);
-      assert.match(logger.lines[1] ?? '', /speech\.baseUrl 还空着|speech\.apiKey 还空着/);
+      assert.match(logger.lines[1] ?? '', /没有 Fish Audio 的密钥/);
 
       write(file, { ...BASE, intervalSec: 900 });
       await waitFor(() => seen.length === 2);

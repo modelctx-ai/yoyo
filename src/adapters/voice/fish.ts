@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { SpeechConfig } from '../../app/config.ts';
-import type { Synthesizer } from '../../ports/index.ts';
+import type { SpeechAudio, Synthesizer } from '../../ports/index.ts';
 
 /** 合成要用到的那几项。 */
 export type FishSettings = Pick<SpeechConfig, 'baseUrl' | 'apiKey' | 'model' | 'referenceId'>;
@@ -40,57 +39,139 @@ export function cacheFile(
   return join(dir, `${hash}.mp3`);
 }
 
-/** 请求 Fish，把 mp3 写到系统临时目录，返回临时文件路径。 */
-async function request(speech: FishSettings, text: string, cue: string, fetcher: typeof fetch): Promise<string> {
-  const spoken = spokenText(text, cue);
-  if (!spoken) throw new Error('没有可朗读的文字');
-  const response = await fetcher(ttsEndpoint(speech.baseUrl), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${speech.apiKey}`,
-      'Content-Type': 'application/json',
-      model: speech.model,
-    },
-    body: JSON.stringify({
-      text: spoken,
-      reference_id: speech.referenceId,
-      format: 'mp3',
-      mp3_bitrate: 128,
-      latency: 'balanced',
-      normalize: true,
-      chunk_length: 100,
-      temperature: 0.7,
-      top_p: 0.7,
-    }),
-    signal: AbortSignal.timeout(25_000),
-  });
-  if (!response.ok) {
-    const detail = (await response.text().catch(() => '')).replaceAll(speech.apiKey, '').slice(0, 180);
-    throw new Error(`语音接口返回 ${response.status}${detail ? `：${detail}` : ''}`);
+/** 这么久一点数据都没来就算断了。整句多长不管，边合成边到的长句子不会被掐掉。 */
+const STALL_MS = 25_000;
+/** 不到这么多字节当没有声音。 */
+const MIN_BYTES = 128;
+
+/**
+ * 请求 Fish，等到第一段声音就返回；其余边到边给，到齐了经 `save` 留下。
+ * 收数据不等读的一方：没人读、读到一半不读了，照样收完留下。
+ */
+async function request(
+  speech: FishSettings,
+  spoken: string,
+  fetcher: typeof fetch,
+  save: (bytes: Buffer) => void,
+): Promise<AsyncIterable<Uint8Array>> {
+  const stall = new AbortController();
+  const giveUp = (): void => stall.abort(new Error(`语音接口 ${STALL_MS / 1000} 秒没有动静`));
+  let timer = setTimeout(giveUp, STALL_MS);
+
+  let response: Response;
+  try {
+    response = await fetcher(ttsEndpoint(speech.baseUrl), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${speech.apiKey}`,
+        'Content-Type': 'application/json',
+        model: speech.model,
+      },
+      body: JSON.stringify({
+        text: spoken,
+        reference_id: speech.referenceId,
+        format: 'mp3',
+        mp3_bitrate: 128,
+        latency: 'balanced',
+        normalize: true,
+        chunk_length: 100,
+        temperature: 0.7,
+        top_p: 0.7,
+      }),
+      signal: stall.signal,
+    });
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => '')).replaceAll(speech.apiKey, '').slice(0, 180);
+      throw new Error(`语音接口返回 ${response.status}${detail ? `：${detail}` : ''}`);
+    }
+  } catch (error) {
+    clearTimeout(timer);
+    throw error;
   }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length < 128) throw new Error('语音接口没有返回音频');
-  const temporary = join(tmpdir(), `yoyo-${createHash('sha256').update(spoken).digest('hex').slice(0, 12)}.mp3`);
-  writeFileSync(temporary, bytes, { mode: 0o600 });
-  return temporary;
+
+  const received: Uint8Array[] = [];
+  let size = 0;
+  let ended = false;
+  let failure: unknown = null;
+  /** 有了第一段声音；到头也没有的话是失败的原因。 */
+  const first = Promise.withResolvers<void>();
+  let news = Promise.withResolvers<void>();
+  const tell = (): void => {
+    const told = news;
+    news = Promise.withResolvers<void>();
+    told.resolve();
+  };
+
+  async function receive(): Promise<void> {
+    try {
+      for await (const chunk of response.body ?? []) {
+        clearTimeout(timer);
+        timer = setTimeout(giveUp, STALL_MS);
+        received.push(chunk);
+        size += chunk.length;
+        if (size >= MIN_BYTES) first.resolve();
+        tell();
+      }
+      if (size < MIN_BYTES) throw new Error('语音接口没有返回音频');
+      save(Buffer.concat(received));
+    } catch (error) {
+      failure = error;
+      first.reject(error);
+    } finally {
+      clearTimeout(timer);
+      ended = true;
+      tell();
+    }
+  }
+
+  async function* chunks(): AsyncGenerator<Uint8Array> {
+    for (let next = 0; ;) {
+      const chunk = received[next];
+      if (chunk) {
+        next += 1;
+        yield chunk;
+      } else if (ended) {
+        if (failure) throw failure;
+        return;
+      } else {
+        await news.promise;
+      }
+    }
+  }
+
+  void receive();
+  await first.promise;
+  return chunks();
 }
 
 /** Fish Audio 语音。有缓存就直接用；没有才请求，并把 mp3 留在 cacheDir。 */
 export function createFishSynthesizer(options: FishSynthesizerOptions): Synthesizer {
+  /** 先写到旁边再改名，缓存里不会有半截的。 */
+  function save(dest: string, bytes: Buffer): void {
+    mkdirSync(options.cacheDir, { recursive: true, mode: 0o700 });
+    const part = `${dest}.${randomUUID()}.part`;
+    writeFileSync(part, bytes, { mode: 0o600 });
+    renameSync(part, dest);
+  }
+
+  async function open(dest: string, text: string, cue: string): Promise<SpeechAudio> {
+    if (existsSync(dest)) return dest;
+    const spoken = spokenText(text, cue);
+    if (!spoken) throw new Error('没有可朗读的文字');
+    return request(options.speech, spoken, options.fetch ?? fetch, (bytes) => save(dest, bytes));
+  }
+
   return {
     async synthesize(text, cue) {
       const dest = cacheFile(options.cacheDir, options.speech, text, cue);
-      if (existsSync(dest)) return dest;
-      const temporary = await request(options.speech, text, cue, options.fetch ?? fetch);
-      mkdirSync(options.cacheDir, { recursive: true, mode: 0o700 });
-      copyFileSync(temporary, dest);
-      chmodSync(dest, 0o600);
-      try {
-        unlinkSync(temporary);
-      } catch {
-        /* 临时文件留在系统临时目录，不影响播放 */
+      const audio = await open(dest, text, cue);
+      if (typeof audio !== 'string') {
+        for await (const _ of audio) {
+          /* 读到头就是存好了 */
+        }
       }
       return dest;
     },
+    stream: (text, cue) => open(cacheFile(options.cacheDir, options.speech, text, cue), text, cue),
   };
 }

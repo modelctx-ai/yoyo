@@ -481,7 +481,7 @@ describe('container', () => {
   });
 
   test('语音配齐用 Fish；macOS 上用 afplay 和配音', async () => {
-    const config = parseConfig({ stage: 'console', speech: { apiKey: 'fish-key', referenceId: 'ref' } });
+    const config = parseConfig({ stage: 'console', speech: { apiKey: 'fish-key' } });
     const app = await createApp(config, tempPaths(), { logger: memoryLogger(), platform: 'darwin' });
     assert.notEqual(app.synthesizer, silentSynthesizer);
     assert.notEqual(app.sfx, silentSfx);
