@@ -115,16 +115,17 @@ describe('bash 工具', () => {
     assert.equal(await run(registry, { command: 'cat; echo done' }), '退出码 0\ndone', '读输入马上读到结尾');
   });
 
-  test('超时：杀掉整组进程，说清楚，带上超时前的输出；timeout 有上限', async () => {
-    const { registry, repos } = rig({ bashTimeout: 1, bashMaxTimeout: 2 });
+  test('超时：杀掉整组进程，说清楚，带上超时前的输出；timeout 有上限', { timeout: 20_000 }, async () => {
+    // 时限从起进程算起，假沙箱自己也是个 Node 程序，慢的机器要一两秒才轮到 echo，所以留够 4 秒
+    const { registry, repos } = rig();
     const started = Date.now();
-    const answer = await run(registry, { command: 'echo 开始; sleep 30; echo 不会到这里', timeout: 0.4 });
-    assert.match(answer, /^超时了（0\.4 秒），已经杀掉。超时前的输出：\n开始$/);
-    assert.ok(Date.now() - started < 5000, '没有等 30 秒');
+    const answer = await run(registry, { command: 'echo 开始; sleep 30; echo 不会到这里', timeout: 4 });
+    assert.match(answer, /^超时了（4 秒），已经杀掉。超时前的输出：\n开始$/);
+    assert.ok(Date.now() - started < 15_000, '没有等 30 秒');
     assert.equal(repos.activity.list(1)[0]?.['timedOut'], true);
     // 要得比上限多，按上限算，并说一声
-    const capped = await run(registry, { command: 'sleep 30', timeout: 99 });
-    assert.match(capped, /^超时了（2 秒），已经杀掉。超时前的输出：\n（没有输出）\n（timeout 超过上限，按 2 秒算）$/);
+    const capped = await run(rig({ bashTimeout: 1, bashMaxTimeout: 1 }).registry, { command: 'sleep 30', timeout: 99 });
+    assert.match(capped, /^超时了（1 秒），已经杀掉。超时前的输出：\n（没有输出）\n（timeout 超过上限，按 1 秒算）$/);
   });
 
   test('命令结束时留在后台的进程一并收掉，不等它', async () => {
