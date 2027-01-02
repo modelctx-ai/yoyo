@@ -169,6 +169,12 @@ export interface BashSandbox {
   readonly tmpDir: string;
 }
 
+/** `prepareBash` 的结果：沙箱用得上就有 `sandbox`；用不上是 null，`problem` 说为什么（主人自己关的没有原因）。 */
+export interface PreparedBash {
+  readonly sandbox: BashSandbox | null;
+  readonly problem: string | null;
+}
+
 export interface PrepareBashDeps {
   readonly files: Pick<FilesConfig, 'bash' | 'bashNetwork'>;
   readonly sandbox: SandboxConfig;
@@ -194,11 +200,11 @@ function ensureTmpDir(dir: string): void {
 
 /**
  * 看沙箱能不能用：找沙箱程序、读 `sandbox.policy`、写设置文件、备好临时目录。
- * 不成就返回 null，并记一行为什么没有 `bash`；`files.bash` 设成 `deny` 时不找也不记。
+ * 不成就没有 `sandbox`，带上原因，并记一行为什么没有 `bash`；`files.bash` 设成 `deny` 时不找也不记。
  * 沙箱打不打开（`sandbox.enabled`）管的是 MCP 服务器，和这里无关。
  */
-export function prepareBash(deps: PrepareBashDeps): BashSandbox | null {
-  if (deps.files.bash === 'deny') return null;
+export function prepareBash(deps: PrepareBashDeps): PreparedBash {
+  if (deps.files.bash === 'deny') return { sandbox: null, problem: null };
   const { workspace, readable, denied } = deps.access.rules;
   try {
     const tmpDir = tmpDirOf(deps.tmpRoot ?? tmpdir());
@@ -217,11 +223,34 @@ export function prepareBash(deps: PrepareBashDeps): BashSandbox | null {
     });
     ensureTmpDir(tmpDir);
     const shell = findProgram('bash', deps.env) ?? '/bin/sh';
-    return { launcher, shell, tmpDir };
+    return { sandbox: { launcher, shell, tmpDir }, problem: null };
   } catch (error) {
-    deps.logger.info(`没有 bash 工具：${errorText(error)}（命令一律经沙箱跑，不退回不加沙箱的跑法）`);
-    return null;
+    const problem = errorText(error);
+    deps.logger.info(`没有 bash 工具：${problem}（命令一律经沙箱跑，不退回不加沙箱的跑法）`);
+    return { sandbox: null, problem };
   }
+}
+
+export interface RunBashOptions {
+  readonly workspace: string;
+  readonly seconds: number;
+  /** 命令的环境变量来源，缺省 `process.env`；只挑 `ENV_KEEP` 里的。 */
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  readonly signal?: AbortSignal | undefined;
+  /** 超时后到强杀的等待。 */
+  readonly graceMs?: number | undefined;
+}
+
+/** 在沙箱里跑一条命令。`bash` 工具和 `yoyo sandbox check` 都走这里。 */
+export function runBash(sandbox: BashSandbox, command: string, options: RunBashOptions): Promise<BashRun> {
+  return execute({
+    argv: sandboxArgv(sandbox.launcher, [sandbox.shell, '-c', command]),
+    cwd: options.workspace,
+    env: sandboxEnv(options.env ?? process.env, sandbox.tmpDir),
+    timeoutMs: options.seconds * 1000,
+    signal: options.signal,
+    graceMs: options.graceMs ?? KILL_GRACE_MS,
+  });
 }
 
 export interface BashToolDeps extends AskDeps {
@@ -273,13 +302,12 @@ export function addBashTool(registry: LocalToolRegistry, deps: BashToolDeps): vo
         if (!input.command.trim()) return '要给命令';
         const seconds = Math.min(input.timeout ?? fallback, max);
         const clamped = input.timeout !== undefined && input.timeout > max;
-        const run = await execute({
-          argv: sandboxArgv(sandbox.launcher, [sandbox.shell, '-c', input.command]),
-          cwd: access.workspace,
-          env: sandboxEnv(deps.env ?? process.env, sandbox.tmpDir),
-          timeoutMs: seconds * 1000,
+        const run = await runBash(sandbox, input.command, {
+          workspace: access.workspace,
+          seconds,
+          env: deps.env,
           signal,
-          graceMs: deps.graceMs ?? KILL_GRACE_MS,
+          graceMs: deps.graceMs,
         });
         repos.activity.record({
           type: 'bash',

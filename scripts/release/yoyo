@@ -1,6 +1,6 @@
 #!/bin/bash
 # yoyo 安装包的启动脚本，放在 yoyo.app/Contents/Resources/yoyo。用包里带的 Node、桌宠（dsh-pet 独立模式和 Electron）、
-# ffmpeg、whisper-cli 和按键助手，机器上不用另外装什么。app 的外壳用它起常驻进程；在终端里用时链到 PATH 上。
+# ffmpeg、whisper-cli、按键助手和沙箱程序 srt，机器上不用另外装什么。app 的外壳用它起常驻进程；在终端里用时链到 PATH 上。
 # 配置和数据都在 ~/.yoyo（YOYO_HOME 可以换），换新版本时整个 app 替换掉就行。
 set -euo pipefail
 
@@ -24,8 +24,8 @@ export DSH_PET_ELECTRON_PATH="${DSH_PET_ELECTRON_PATH:-$lib/electron/Electron.ap
 export YOYO_PET_ENTRY="${YOYO_PET_ENTRY:-$lib/dsh-pet/lib/standalone.js}"
 # agent 的 yoyo 工具用包里的 Node 跑这个命令行
 export YOYO_CLI="${YOYO_CLI:-$lib/yoyo/cli.mjs}"
-# 录音的 ffmpeg、听写的 whisper-cli，以及 MCP 服务器和搜索脚本用的 node、npx，都先找包里的
-export PATH="$lib/node/bin:$lib/bin:$PATH"
+# 录音的 ffmpeg、听写的 whisper-cli、跑命令的沙箱程序 srt，以及 MCP 服务器和搜索脚本用的 node、npx，都先找包里的
+export PATH="$lib/node/bin:$lib/bin:$lib/srt/bin:$PATH"
 # 在 yoyo.app 里：管理页在 app 的窗口里打开，yoyo update 知道换哪个 app
 case "$root" in
   *.app/Contents/Resources) export YOYO_APP="${root%/Contents/Resources}" ;;

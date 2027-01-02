@@ -1,0 +1,67 @@
+name: macOS sandbox
+
+# 跑命令的沙箱在 macOS 上靠系统的 Seatbelt，Linux 的 CI 验不了：改到它时在 Apple 芯片和 Intel 上真的跑几条命令，看拦不拦得住。
+on:
+  push:
+    paths:
+      - 'src/brain/bash.ts'
+      - 'src/brain/files.ts'
+      - 'src/brain/sandbox.ts'
+      - 'src/brain/sandbox-check.ts'
+      - 'scripts/release/srt.sh'
+      - 'scripts/release/srt/**'
+      - '.github/workflows/sandbox.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: yoyo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: yoyo
+
+      - uses: actions/checkout@v4
+        with:
+          repository: modelctx-ai/ctx
+          path: ctx
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: yoyo/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: pnpm
+          cache-dependency-path: |
+            ctx/pnpm-lock.yaml
+            yoyo/pnpm-lock.yaml
+
+      - name: Build ctx
+        working-directory: ctx
+        run: pnpm install --frozen-lockfile && pnpm build
+
+      - run: pnpm install --frozen-lockfile
+
+      # 和安装包里同一份 srt
+      - run: scripts/release/srt.sh "$RUNNER_TEMP/srt"
+
+      # 数据目录就用缺省的 ~/.yoyo：工作区在读不到的目录里面，和用户机器上一样
+      - name: 真的跑几条命令
+        run: |
+          mkdir -p ~/.ssh ~/.yoyo
+          echo canary >~/.ssh/id_test
+          printf '{"stage":"console","files":{"bashNetwork":["registry.npmjs.org"]}}\n' >~/.yoyo/config.json
+          YOYO_CONFIG="$HOME/.yoyo/config.json" PATH="$RUNNER_TEMP/srt/bin:$PATH" node bin/yoyo.js sandbox check

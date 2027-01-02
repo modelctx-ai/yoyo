@@ -57,6 +57,8 @@ export interface WebDeps {
   readonly reveal?: (path: string) => void;
   /** 是不是在 yoyo.app 的窗口里：下载换成在访达里显示。 */
   readonly app?: boolean;
+  /** 该有 `bash` 却没有的原因（沙箱程序找不到之类）；能用、或者主人自己关的是 null。 */
+  readonly bashProblem?: string | null;
   readonly now?: () => Date;
 }
 
@@ -267,6 +269,7 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
       contacts: repos.contacts.list().length,
       approvals: repos.approvals.list({ states: ['pending'], limit: 200 }).length,
       app: deps.app ?? false,
+      bashProblem: deps.bashProblem ?? null,
       reveal: deps.reveal !== undefined,
     };
   }

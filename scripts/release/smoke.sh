@@ -1,6 +1,6 @@
 #!/bin/bash
 # 安装包的冒烟测试，在 macOS 上跑：$1 是组装好的 yoyo.app。
-# 查 app 外壳、原生程序只链系统库、录音和听写的管线走得通、yoyo 能说一句、桌宠能开起来、换版本的脚本换得了。
+# 查 app 外壳、原生程序只链系统库、录音和听写的管线走得通、yoyo 能说一句、跑命令的沙箱拦得住、桌宠能开起来、换版本的脚本换得了。
 set -euo pipefail
 
 app="$(cd "$1" && pwd)"
@@ -86,6 +86,16 @@ printf '{"stage":"console","weather":{"enabled":false}}\n' >"$YOYO_HOME/config.j
 [ -s "$YOYO_HOME/models/ggml-tiny.bin" ] || fail "听写模型没放进数据目录"
 "$pkg/yoyo" update | grep -q check || fail "没有 yoyo update"
 "$pkg/yoyo" app login | grep -q "登录时自动打开" || fail "没有 yoyo app login"
+
+echo "-- 跑命令的沙箱"
+# 沙箱只认包里的 srt：runner 的 PATH 上就算有别的，启动脚本也把包里的放在前面
+mkdir -p "$work/user/.ssh"
+echo canary >"$work/user/.ssh/id_test"
+printf '{"stage":"console","files":{"bashNetwork":["registry.npmjs.org"]}}\n' >"$work/sandbox.json"
+# HOME 换掉：数据目录就是这个家目录里的 .yoyo，和用户机器上的摆法一样
+HOME="$work/user" YOYO_HOME="$work/user/.yoyo" YOYO_CONFIG="$work/sandbox.json" "$pkg/yoyo" sandbox check |
+  tee "$work/sandbox.txt" || fail "沙箱没拦住，或者跑不了命令"
+grep -qF "$lib/srt/bin/srt" "$work/sandbox.txt" || fail "用的不是包里的 srt"
 
 echo "-- 换版本的脚本"
 for side in old new; do

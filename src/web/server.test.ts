@@ -172,6 +172,7 @@ describe('web 管理页', () => {
       now: () => new Date(T0),
       files,
       reveal: (path) => void revealed.push(path),
+      bashProblem: '沙箱程序 srt 找不到',
       onApproved: () => void approved.push(repos.approvals.list({ states: ['approved'] }).at(0)?.id ?? 0),
       logger,
     });
@@ -191,6 +192,11 @@ describe('web 管理页', () => {
     assert.ok(reply.body.includes(`<script nonce="${nonce}">`));
     assert.match(csp, /frame-ancestors 'none'/);
     assert.ok(!reply.body.includes(web.token));
+  });
+
+  test('概览说得出为什么跑不了命令', async () => {
+    const { data } = await call('GET', '/api/status');
+    assert.equal((data as { bashProblem: unknown }).bashProblem, '沙箱程序 srt 找不到');
   });
 
   const paceView = async (): Promise<unknown> =>

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 在 macOS 上组装 yoyo.app：yoyo 和桌宠、Node、Electron、ffmpeg、whisper-cli、听写模型、按键助手都在里面，
+# 在 macOS 上组装 yoyo.app：yoyo 和桌宠、Node、Electron、沙箱程序 srt、ffmpeg、whisper-cli、听写模型、按键助手都在里面，
 # 拖进「应用程序」、填好配置就能用。先冒烟测试，再做成拖动安装的 $OUT_DIR/yoyo-<版本>-macos-<架构>.dmg（<架构> 是 uname -m：arm64 或 x86_64）。
 # app 内更新（yoyo update）下载的就是这个 dmg，名字改了要连带改 src/app/update.ts。
 #
@@ -138,6 +138,12 @@ cp -R "$node_dir/bin" "$node_dir/lib" "$res/lib/node/"
 cp "$node_dir/LICENSE" "$res/lib/licenses/node.txt"
 node_version="$("$res/lib/node/bin/node" --version)"
 
+echo "== srt"
+"$here/srt.sh" "$res/lib/srt"
+srt_modules="$res/lib/srt/node_modules"
+srt_version="$("$res/lib/node/bin/node" -p "require('$srt_modules/@anthropic-ai/sandbox-runtime/package.json').version")"
+cp "$srt_modules/@anthropic-ai/sandbox-runtime/LICENSE" "$res/lib/licenses/srt.txt"
+
 echo "== dsh-pet"
 # 按锁文件 deploy 出一份平铺的真目录，安装时已经打上补丁：桌宠本体放 lib/dsh-pet，运行依赖放 lib/dsh-pet/node_modules
 (cd "$root" && pnpm --filter @yoyo/pet-release deploy --prod --legacy --config.node-linker=hoisted "$work/pet")
@@ -195,6 +201,7 @@ yoyo      $VERSION ($(commit_of "$root"))
 ctx       $(commit_of "$CTX_DIR")
 dsh-pet   $pet_version (npm，打了 patches/dsh-pet@$pet_version.patch)
 node      $node_version
+srt       $srt_version (npm 的 @anthropic-ai/sandbox-runtime)
 electron  $electron_version
 $(cat "$TOOLS_DIR/.stamp")
 EOF

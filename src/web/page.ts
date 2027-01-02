@@ -753,6 +753,7 @@ function loadStatus() {
     item(Boolean(s.llm.model), s.llm.model ? "模型 " + s.llm.model : "没配模型");
     if (s.pet) item(s.channel, s.channel ? "右键对话由 yoyo 回答" : "右键对话没接上");
     item(s.memory.enabled, s.memory.enabled ? "记住了 " + s.memory.facts + " 件事" : "记忆没打开");
+    if (s.bashProblem) item(false, "跑不了命令：" + s.bashProblem, true);
     if (s.approvals) item(false, s.approvals + " 件事等你批准");
     if (s.pet && s.pet.work && s.pet.work.task) item(undefined, "在忙：" + s.pet.work.task);
     if (s.nextWhisper) item(undefined, "下一句碎碎念 " + when(s.nextWhisper) + (s.lastPace ? " · " + s.lastPace.note : ""), Boolean(s.lastPace));

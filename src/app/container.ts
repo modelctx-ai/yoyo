@@ -242,9 +242,9 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
   // 读写文件：工作区能读能写，别处按 files.readable、files.denyRead
   const fileAccess = config.llm.tools ? createFileAccess({ config: config.files, paths }) : null;
   // 跑命令：沙箱程序找得到才有 bash，找不到记一行，不退回不加沙箱的跑法
-  const bash = fileAccess
+  const { sandbox: bash, problem: bashProblem } = fileAccess
     ? prepareBash({ files: config.files, sandbox: config.sandbox, paths, access: fileAccess, logger })
-    : null;
+    : { sandbox: null, problem: null };
   // 开关是 ask 的工具：模型调了只记一条批准请求，批准以后常驻进程照这张表做
   const actions: ActionTable = new Map();
   const askDeps = { actions, gate: createApprovalGate({ repos }) };
@@ -519,6 +519,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
             onApproved: () => approvals?.poke(),
             ...(opener.reveal ? { reveal: (path: string) => opener.reveal?.(path) } : {}),
             app: paths.appBundle !== null,
+            bashProblem,
             logger,
             port,
             ...(resume?.webToken ? { token: resume.webToken } : {}),
