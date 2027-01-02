@@ -12,7 +12,7 @@ okf_version: "0.2"
 * [安装与运行](product/getting-started.md) - 安装包（dmg、app 内更新）和从源码两种装法、配置、启动桌宠、开关、控制台模式。
 * [日常使用](product/usage.md) - 右键菜单、工作台、按键、命令行。
 * [配置](product/configuration.md) - 开关、每个选项和缺省值、Skill、MCP 服务器和它们的沙箱、环境变量。
-* [数据](product/data.md) - 存在哪里、记下什么、改天气地点。
+* [数据](product/data.md) - 存在哪里、备份和换机、记下什么、改天气地点。
 * [从旧版升级](product/upgrading.md) - 换成安装包、要做的和变化。
 
 ## 技术

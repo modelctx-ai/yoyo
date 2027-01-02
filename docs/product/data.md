@@ -32,7 +32,30 @@ status: stable
 | `mcp-logins.json`             | 登录过的 MCP 服务器的令牌，加密的；密钥在 macOS 钥匙串里（名字是 `yoyo`），所以拷到别的电脑上要重新登录 |
 | `skills/`                     | 你放的 Skill，一个目录一个，yoyo 只读不改，见[配置](configuration.md#放-skill) |
 | `updates/`                    | 更新时下载、取出的新版和换版本的记录 `swap.log`，下次更新时清掉                                      |
+| `before-restore-<时间>/`      | 导回备份时换下来的，确认没问题就能删 |
 | `inbox.jsonl`、`director.pid` | 命令和菜单交给常驻进程的请求；常驻进程的 pid                                                         |
+
+# 备份和换机
+
+```sh
+yoyo backup save                     # 存成主目录里的 yoyo-备份-<时间>.tar.gz，yoyo 开着也行
+yoyo backup save --out ~/Desktop     # 换个位置
+yoyo backup restore <文件>           # 在另一台上导回来，先退出 yoyo
+```
+
+从源码跑的前面加 `pnpm`；安装包怎么在终端里用，见[安装与运行](getting-started.md#在终端里用)。
+
+* **带上的**：对话、记忆、日程、联系人、子任务和交付物、答应过的「以后都行」、`config.json`、工作区、自己加的子 agent 类型、Skill（链到别处的，带的是内容）。
+* **不带的**：
+  * 密钥：`config.json` 里的，和 MCP 服务器的 `env`、`headers`。存的时候会列出没带哪些。要带就加 `--with-keys`，那份文件就别放到网盘或发给别人。
+  * MCP 服务器的登录：封在这台的钥匙串里，导完会列出要重新登录哪几台。
+  * 粘贴板历史，里面什么都可能有。
+  * 模型、语音缓存、音效、日志：用到时重新下载、重新合成。
+  * 你自己的目录：`files.workspace`、`skills.dirs` 指到 `~/.yoyo` 外面的，另外拷。
+* **导回来是整个换掉**，不和现在的合并。原来的不删，挪到 `~/.yoyo/before-restore-<时间>/`，想退回去就把里面的移回原处。缺的密钥，这台 `config.json` 里同一项有就接着用，没有的会列出来让你填。
+* 两台的用户名不一样也行，配置里主目录的路径会换成新的。
+* 另一台的 yoyo 不能比存的那台旧，旧的会让你先更新。
+* 备份里是你和 yoyo 的全部对话，没加密，当私人文件保管。
 
 # 记下什么
 

@@ -120,7 +120,10 @@ pnpm yoyo web open       # 打开工作台
 pnpm yoyo config get     # 能直接改的配置和现在的值
 pnpm yoyo config set intervalSec 900   # 改一项，常驻进程一两秒内换上
 pnpm yoyo config undo    # 撤销最近一次修改
+pnpm yoyo backup save    # 备份成一个文件，在另一台上导回来
 ```
+
+备份里带什么、怎么导回来，见[备份和换机](data.md#备份和换机)。
 
 完整的列表以 `pnpm yoyo` 的输出为准。`pnpm yoyo` 也可以写成 `node bin/yoyo.js`。常驻进程开着时，`whisper` 和 `listen` 交给它去做，不会另开一个去抢桌宠。
 

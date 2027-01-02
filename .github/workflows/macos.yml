@@ -1,14 +1,16 @@
 name: macOS helpers
 
 # 按键助手和播放助手是 Swift 写的，只有 macOS 编得了：改到它们时在 macOS 上编一遍，播放助手再真的放一段。
-# 封登录令牌的密钥放在钥匙串里，也只有这里试得了。
+# 封登录令牌的密钥放在钥匙串里，也只有这里试得了；备份用的 tar 和 Linux 上的不是同一个，中文文件名在这里也打一遍。
 on:
   push:
     paths:
       - 'src/**/*.swift'
       - 'src/adapters/platform/keychain.ts'
+      - 'src/app/backup.ts'
       - 'scripts/release/play-check.sh'
       - 'scripts/release/keychain-check.ts'
+      - 'scripts/release/backup-check.ts'
       - '.github/workflows/macos.yml'
 
 permissions:
@@ -35,3 +37,5 @@ jobs:
           node-version: 22.x
       - name: 钥匙串
         run: node scripts/release/keychain-check.ts
+      - name: 备份
+        run: env -u LANG -u LC_ALL node scripts/release/backup-check.ts
