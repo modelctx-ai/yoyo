@@ -175,7 +175,7 @@ button.primary, button.plain, button.danger { border-radius: 9px; padding: 6px 1
 button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 button.plain { background: var(--panel); }
 button.plain.small { padding: 4px 10px; font-size: 13px; flex: 1; }
-button.plain.mini { padding: 2px 10px; font-size: 13px; }
+button.mini { padding: 2px 10px; font-size: 13px; }
 button.danger { background: none; color: var(--danger); border-color: transparent; padding: 2px 6px; }
 button:disabled { opacity: .5; cursor: default; }
 form.inline { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 0; }
@@ -935,6 +935,17 @@ function toolList(server, path) {
   }));
 }
 
+/** yoyo 能打开默认浏览器；不能就这一页自己开，要在点的当时先开好，等接口回来再开会被拦 */
+var opensUrl = true;
+function login(path, button) {
+  var tab = opensUrl ? null : window.open("", "_blank");
+  button.disabled = true;
+  api("POST", path + "/login", {}).then(function (got) {
+    if (tab) { tab.opener = null; tab.location = got.url; }
+    toast("在浏览器里点同意，回来就连上了");
+  }, function (error) { if (tab) tab.close(); fail(error); }).finally(function () { button.disabled = false; });
+}
+
 function serverRow(server) {
   var path = "/api/mcp/" + encodeURIComponent(server.name);
   var off = server.state === "disabled";
@@ -942,7 +953,8 @@ function serverRow(server) {
   var tools = server.state === "connected" ? server.tools : [];
   var open = Boolean(serverOpen[server.name]) && tools.length > 0;
   if (server.state === "connected") tags.push(h("span", { class: "tag on", text: "连上了" }));
-  if (server.state === "failed") tags.push(h("span", { class: "tag fix", text: "没连上" }));
+  if (server.loginRequired) tags.push(h("span", { class: "tag fix", text: "要登录" }));
+  else if (server.state === "failed") tags.push(h("span", { class: "tag fix", text: "没连上" }));
   if (server.state === "pending") tags.push(h("span", { class: "tag", text: "在连" }));
   if (off) tags.push(h("span", { class: "tag", text: "停着" }));
   if (server.boxed) tags.push(h("span", { class: "tag work", text: "在沙箱里" }));
@@ -951,13 +963,17 @@ function serverRow(server) {
       serverOpen[server.name] = !open;
       views.abilities.load().catch(fail);
     } }) : null,
+    server.loginRequired ? h("button", { class: "primary mini", type: "button", text: "登录", onclick: function () { login(path, this); } }) : null,
+    server.loggedIn ? h("button", { class: "plain mini", type: "button", text: "退出登录", onclick: function () {
+      api("DELETE", path + "/login").then(function () { views.abilities.load().catch(fail); }, fail);
+    } }) : null,
     off ? toggleButton("开", path, true, "开了，在连") : toggleButton("停", path, false, "停了"),
     h("button", { class: "danger", type: "button", text: "删除", onclick: confirmThen("删掉「" + server.name + "」？它的密钥也一起删。", function () {
       api("DELETE", path).then(function () { views.abilities.load().catch(fail); }, fail);
     }) }),
   ], [
     h("div", { class: "note cmd", text: server.target }),
-    server.error ? h("div", { class: "note bad", text: server.error }) : null,
+    server.error && !server.loginRequired ? h("div", { class: "note bad", text: server.error }) : null,
     open ? toolList(server, path) : null,
   ], off);
 }
@@ -1189,6 +1205,7 @@ var views = {
   abilities: { title: "能力", sub: "", load: function () {
     return api("GET", "/api/abilities").then(function (got) {
       $("#tools-off").hidden = got.tools;
+      opensUrl = got.opensUrl;
       fill($("#server-list"), got.servers.map(serverRow), "还没有");
       fill($("#skill-list"), got.skills.map(skillRow).concat(got.broken.map(function (item) {
         return ability(item.path.split("/").slice(-2)[0], [h("span", { class: "tag fix", text: "用不了" })], [], [

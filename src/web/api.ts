@@ -22,7 +22,8 @@ import type { AgentTask, Approval, Artifact } from '../kernel/types.ts';
 import type { Paths } from '../app/paths.ts';
 import { allFacts, forgetFact as forgetMemoryFact, type YoyoMemory } from '../brain/memory.ts';
 import { mcpPermission } from '../brain/mcp-permissions.ts';
-import type { McpServerState } from '../brain/mcp.ts';
+import { forgetLogin } from '../brain/mcp-logins.ts';
+import type { McpServerState, YoyoMcp } from '../brain/mcp.ts';
 import { createYoyoSkills, problemText } from '../brain/skills.ts';
 import { addSchedule, removeSchedule, updateSchedule } from '../features/alarms/schedule.ts';
 import { addContact, removeContact } from '../features/contacts/contacts.ts';
@@ -33,7 +34,7 @@ import { SettingsError, readSettings, saveFields, saveSwitches, saveText } from 
 export interface WebDeps {
   /** 每次读现在的那份：就地换上的项（例如几档间隔）页面上马上看得到。 */
   readonly config: LiveConfig;
-  readonly paths: Pick<Paths, 'inboxFile' | 'configFile' | 'skillsDir'>;
+  readonly paths: Pick<Paths, 'inboxFile' | 'configFile' | 'skillsDir' | 'mcpLoginsFile'>;
   readonly repos: Repos;
   /** 主线程的上下文；`store` 用来读子任务各自的会话。 */
   readonly context: Pick<Context, 'entries' | 'store'>;
@@ -68,6 +69,10 @@ export interface WebDeps {
   readonly bashProblem?: string | null;
   /** 每台 MCP 服务器现在连没连上。常驻进程里才有。 */
   readonly mcp?: () => readonly McpServerState[];
+  /** 登录、退出要登录的 MCP 服务器。`llm.tools` 关着、一台都没配时没有。 */
+  readonly mcpLogin?: Pick<YoyoMcp, 'login' | 'finishLogin' | 'logout'>;
+  /** 在主人的默认浏览器里打开。只有 macOS 有，别处由页面自己开。 */
+  readonly openUrl?: (url: string) => void;
   readonly now?: () => Date;
 }
 
@@ -96,6 +101,16 @@ export class RequestError extends Error {
   constructor(message: string, status = 400) {
     super(message);
     this.status = status;
+  }
+}
+
+/** 登录的事没办成是服务器或网络的问题，把原因原样告诉主人。 */
+async function attempt<T>(work: Promise<T> | undefined): Promise<T> {
+  if (!work) throw new RequestError('还没按新的配置连，等一两秒再点', 503);
+  try {
+    return await work;
+  } catch (error) {
+    throw new RequestError(errorText(error), 502);
   }
 }
 
@@ -309,7 +324,15 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
       skillsOn: written.skills.enabled,
       skillsDir: deps.paths.skillsDir,
       canReveal: Boolean(deps.reveal),
+      opensUrl: Boolean(deps.openUrl),
     };
+  }
+
+  /** 开始登录：能打开浏览器就打开，地址也交给页面。 */
+  async function login(name: string): Promise<unknown> {
+    const url = (await attempt(deps.mcpLogin?.login(name))).href;
+    deps.openUrl?.(url);
+    return { url };
   }
 
   function skillsNow() {
@@ -753,8 +776,17 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
       }
       if (method === 'DELETE' && parts.length === 3 && parts[1] === 'mcp') {
         removeServer(deps.paths.configFile, id);
+        forgetLogin(deps.paths.mcpLoginsFile, id);
         recordServer(`删了 MCP ${id}`);
         return ok({ removed: id });
+      }
+      if (parts.length === 4 && parts[1] === 'mcp' && parts[3] === 'login') {
+        const name = parts[2] ?? '';
+        if (method === 'POST') return ok(await login(name));
+        if (method === 'DELETE') {
+          await attempt(deps.mcpLogin?.logout(name));
+          return ok({ loggedOut: name });
+        }
       }
       if (route === 'POST /api/skills/reveal') {
         if (!deps.reveal) throw new RequestError('只有 macOS 上能在访达里显示', 503);
