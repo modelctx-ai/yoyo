@@ -2,6 +2,7 @@
 
 ## 2027-01-02
 
+* **更新** MCP 服务器中途要主人填东西（0.2.5）：[架构](tech/architecture.md)加「MCP 服务器中途要主人填」，写明为什么不停下这一轮等、为什么和批准请求记在一起、什么时候作废；[读写文件和跑命令](tech/files.md)指过去；[管理页](tech/web.md)的 `approvals` 接口、[工作台](tech/workbench.md)的「待批准」、[配置](product/configuration.md)和[日常使用](product/usage.md)跟上。
 * **更新** MCP 工具也能先问（0.2.4）：[配置](product/configuration.md)加「哪些 MCP 工具先问你」，[日常使用](product/usage.md)跟上；[架构](tech/architecture.md)加「MCP 工具先问」，写明包在 hub 外面的那一层、为什么不用 ctx 的 `permissions`；[读写文件和跑命令](tech/files.md)指过去；[管理页](tech/web.md)的 `abilities`、`mcp` 接口和热加载跟上。
 * **更新** 工作台的「能力」页（0.2.3）：[配置](product/configuration.md)的「接 MCP 服务器」先写在工作台里加，再写 `yoyo mcp` 和 `config.json`，连接时限改成 60 秒；「把 MCP 服务器关进沙箱」写明每台单独说要不要进、给这一台放行什么，新加的缺省进、以前的不变。[日常使用](product/usage.md)、[功能介绍](product/overview.md)、README 跟上。[管理页](tech/web.md)的接口表加 `abilities`、`mcp`、`skills`；[架构](tech/architecture.md)写明常驻进程不等 MCP 连上、子 agent 的注册表也跟着 hub 变、`sandboxGrant` 怎么判断；[命令原则](tech/cli-principles.md)写明 `mcp` 为什么不开给 agent。
 * **新增** [Skill](tech/skills.md)（0.2.2）：和 ctx 的分工、从哪找、什么时候进上下文、谁有、目录怎么放行、关掉怎么生效。[配置](product/configuration.md)加「放 Skill」一节、开关 `skills.enabled`、选项 `skills.dirs` 和 `skills.disabled`、「能直接改的项」两项；[日常使用](product/usage.md)、[功能介绍](product/overview.md)、[数据](product/data.md)、README 跟上。[读写文件和跑命令](tech/files.md)的范围表和沙箱 `allowRead`、[子任务](tech/tasks.md)的类型清单、[架构](tech/architecture.md)的目录和 ctx 组件、[命令原则](tech/cli-principles.md)的 `skill list`、`show`、[开发](tech/development.md)链接的包跟上。

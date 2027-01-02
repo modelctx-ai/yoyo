@@ -238,7 +238,7 @@ export interface ApprovalRepo {
   decide(id: number, to: Exclude<ApprovalState, 'pending'>, now: number, note?: string): Approval | null;
   /** 批准了、还没开始做的：记下开始做的时间并返回它；别处已经领走了返回 null。 */
   claim(id: number, now: number): Approval | null;
-  /** 改结果、原因、交回的时间；没有这一条返回 null。 */
+  /** 改参数（主人填的答案）、结果、原因、交回的时间；没有这一条返回 null。 */
   update(id: number, patch: ApprovalPatch): Approval | null;
 }
 

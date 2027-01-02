@@ -91,6 +91,7 @@ function approvalOf(row: Row): Approval {
 
 /** 批准请求 `update` 能改的字段对应的列。 */
 const APPROVAL_COLUMNS: Readonly<Record<string, string>> = {
+  input: 'input',
   result: 'result',
   note: 'note',
   announcedAt: 'announced_at',

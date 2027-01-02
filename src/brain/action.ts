@@ -39,8 +39,12 @@ export async function answered(work: () => string | Promise<string>): Promise<st
 export interface Action {
   /** 参数对不对、规则让不让；对就回给人看的一句摘要，不对抛 `FileError`（不用等批准就能告诉模型）。 */
   summarize(raw: unknown): string;
-  /** 照参数做一次，回给模型看的话。做之前规则会再查一遍。 */
-  perform(raw: unknown, signal?: AbortSignal): Promise<string>;
+  /** 照参数做一次，回给模型看的话。做之前规则会再查一遍。`session` 是谁要的：子任务的会话，主线程要的不给。 */
+  perform(raw: unknown, signal?: AbortSignal, session?: string): Promise<string>;
+  /** 主人拒绝了或等太久：有东西在等着就告诉它不用等了，回它最后的话。没有就不回。 */
+  refuse?(raw: unknown, state: 'denied' | 'expired', signal?: AbortSignal): Promise<string | undefined>;
+  /** 还没人批就已经没用了的：为什么，和它留下的结果。还有用返回 undefined。 */
+  gone?(raw: unknown): { readonly note: string; readonly result?: string } | undefined;
 }
 
 /** 批准以后常驻进程照这张表做：工具名到动作。 */

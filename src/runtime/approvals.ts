@@ -3,6 +3,7 @@
  * 1. 过期：等太久（`files.askTimeout`）没批的，和等批准的子任务已经没了的，按拒绝算，不做。
  * 2. 照做：批准了的，照原参数做一次（`brain/action.ts` 的动作，做之前范围规则再查一遍）。先记下开始做的时间再做，
  *    进程停在中途也不会做第二遍；下次启动把没回话的补一句「中途停了，不知道做成没有」。
+ *    主人没批、又有东西在等的（MCP 服务器中途的提问），告诉它不用等了。
  * 3. 交回：有结论的（做完、拒绝、过期）交回去。主线程那一轮要的：写回主会话（`approval` 事件），叫醒主线程转告；
  *    子任务要的：它的请求都有了结论，就把结果当作回答交回去，子任务排回队里接着做。
  * 每一步都记进轨迹。
@@ -13,7 +14,7 @@ import { eventEntry, type Context } from '@modelctx-ai/ctx';
 
 import { errorText } from '../app/log.ts';
 import type { ActionTable } from '../brain/action.ts';
-import { APPROVAL_EVENT } from '../brain/context.ts';
+import { APPROVAL_EVENT, taskSession } from '../brain/context.ts';
 import {
   approvalAnswer,
   approvalNote,
@@ -23,6 +24,7 @@ import {
   settled,
   timeoutNote,
 } from '../features/approvals/approvals.ts';
+import { isQuestion } from '../features/approvals/questions.ts';
 import { TaskError, resumeTask } from '../features/tasks/tasks.ts';
 import type { Approval } from '../kernel/types.ts';
 import type { Logger, Repos } from '../ports/index.ts';
@@ -79,8 +81,14 @@ export function createApprovalRunner(deps: ApprovalRunnerDeps): ApprovalRunner {
           continue;
         }
       }
+      const gone = actions.get(approval.tool)?.gone?.(JSON.parse(approval.input));
+      if (gone) {
+        expireApproval(repos, approval.id, gone.note, at);
+        if (gone.result) repos.approvals.update(approval.id, { result: gone.result });
+        continue;
+      }
       if (approvalTimedOut(approval, clock(), timeoutMs)) {
-        expireApproval(repos, approval.id, timeoutNote(timeoutMs), at);
+        expireApproval(repos, approval.id, timeoutNote(timeoutMs, approval), at);
         logger.info(`批准请求 #${approval.id} 等太久没批，按拒绝算`);
       }
     }
@@ -95,6 +103,7 @@ export function createApprovalRunner(deps: ApprovalRunnerDeps): ApprovalRunner {
         // 批准了，可是子任务已经没了：没处交，不做
         const note = `子任务 #${item.task} 已经不在等了，没有做`;
         repos.approvals.update(item.id, { note, result: note, announcedAt: clock() });
+        await actions.get(item.tool)?.refuse?.(JSON.parse(item.input), 'expired', stopping.signal);
         continue;
       }
       const claimed = repos.approvals.claim(item.id, clock());
@@ -103,7 +112,11 @@ export function createApprovalRunner(deps: ApprovalRunnerDeps): ApprovalRunner {
       try {
         const action = actions.get(claimed.tool);
         result = action
-          ? await action.perform(JSON.parse(claimed.input) as unknown, stopping.signal)
+          ? await action.perform(
+              JSON.parse(claimed.input) as unknown,
+              stopping.signal,
+              claimed.task === null ? undefined : taskSession(claimed.task),
+            )
           : `现在没有 ${claimed.tool} 这个工具了，没有做`;
       } catch (error) {
         logger.warn(`批准请求 #${claimed.id} 照做出错：${errorText(error)}`);
@@ -111,7 +124,19 @@ export function createApprovalRunner(deps: ApprovalRunnerDeps): ApprovalRunner {
       }
       repos.approvals.update(claimed.id, { result: result || '（没有输出）' });
       repos.activity.record({ type: 'approval-run', id: claimed.id, tool: claimed.tool, text: claimed.summary });
-      logger.info(`批准请求 #${claimed.id} 照做了：${claimed.summary}`);
+      const done = isQuestion(claimed) ? '填的交过去了' : '照做了';
+      logger.info(`批准请求 #${claimed.id} ${done}：${claimed.summary}`);
+    }
+  }
+
+  /** 没批的：有东西在等就告诉它不用等了，它最后的话记成结果。 */
+  async function refuse(): Promise<void> {
+    for (const item of repos.approvals.list({ states: ['denied', 'expired'], limit: 200 })) {
+      if (stopping.signal.aborted) return;
+      if (item.announcedAt !== null || item.result !== null) continue;
+      const state = item.state === 'denied' ? 'denied' : 'expired';
+      const result = await actions.get(item.tool)?.refuse?.(JSON.parse(item.input), state, stopping.signal);
+      if (result) repos.approvals.update(item.id, { result });
     }
   }
 
@@ -154,6 +179,7 @@ export function createApprovalRunner(deps: ApprovalRunnerDeps): ApprovalRunner {
   async function once(): Promise<void> {
     expire();
     await perform();
+    await refuse();
     await deliver();
   }
 

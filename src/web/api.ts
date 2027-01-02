@@ -12,7 +12,8 @@ import { addServer, listServers, permitTool, removeServer, toggleServer } from '
 import { editRecord, editSettings, readRaw, withoutPermissions, type EditResult } from '../app/settings.ts';
 import { errorText } from '../app/log.ts';
 import { APPROVAL_EVENT, TASK_EVENT, taskSession, taskSteps } from '../brain/context.ts';
-import { ApprovalError, decideApproval } from '../features/approvals/approvals.ts';
+import { AnswerError, ApprovalError, decideApproval } from '../features/approvals/approvals.ts';
+import { questionFields, questionOf } from '../features/approvals/questions.ts';
 import { artifactView, removeArtifact } from '../features/tasks/artifacts.ts';
 import type { AgentProfile } from '../features/tasks/agents.ts';
 import { TaskError, answerTask, cancelAgentTask, createAgentTask, isOpen, progress } from '../features/tasks/tasks.ts';
@@ -125,10 +126,25 @@ function taskSummary(task: AgentTask): unknown {
 /** 列表里的一项：不带参数和结果全文（写的内容可以有几 MB），展开时另取。 */
 function approvalSummary(approval: Approval): unknown {
   const { id, tool, summary, task, state, createdAt, decidedAt, note } = approval;
-  return { id, tool, summary, task, state, createdAt, decidedAt, note, done: approval.result !== null };
+  const asked = questionOf(approval);
+  const question = asked
+    ? { server: asked.server, tool: asked.tool, message: asked.message, fields: questionFields(asked.schema) }
+    : undefined;
+  return {
+    id,
+    tool,
+    summary,
+    task,
+    state,
+    createdAt,
+    decidedAt,
+    note,
+    done: approval.result !== null,
+    ...(question ? { question } : {}),
+  };
 }
 
-/** 一条请求的全部：加上完整参数和做完以后的结果。 */
+/** 一条请求的全部：加上完整参数和做完以后的结果。要主人填的，参数是填了什么。 */
 function approvalView(approval: Approval): unknown {
   let input: unknown = approval.input;
   try {
@@ -136,6 +152,8 @@ function approvalView(approval: Approval): unknown {
   } catch {
     // 不是 JSON 就原样给
   }
+  const question = questionOf(approval);
+  if (question) input = question.answers ?? {};
   return { ...(approvalSummary(approval) as object), input, result: approval.result };
 }
 
@@ -617,14 +635,15 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
   }
 
   /** 批准或拒绝：只对等批准的有效，点第二遍报 409。 */
-  function decide(id: string, verdict: 'approved' | 'denied'): unknown {
+  function decide(id: string, verdict: 'approved' | 'denied', answers?: unknown): unknown {
     approvalOf(id);
     try {
-      const decided = decideApproval(repos, Number(id), verdict, now(), 'web');
+      const decided = decideApproval(repos, Number(id), verdict, now(), 'web', answers);
       if (verdict === 'approved') deps.onApproved?.();
       return approvalSummary(decided);
     } catch (error) {
-      if (error instanceof ApprovalError) throw new RequestError(error.message, 409);
+      if (error instanceof ApprovalError)
+        throw new RequestError(error.message, error instanceof AnswerError ? 400 : 409);
       throw error;
     }
   }
@@ -783,7 +802,7 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
       }
       if (method === 'GET' && parts.length === 3 && parts[1] === 'approvals') return ok(approvalView(approvalOf(id)));
       if (method === 'POST' && parts.length === 4 && parts[1] === 'approvals' && parts[3] === 'approve') {
-        return ok(decide(parts[2] ?? '', 'approved'));
+        return ok(decide(parts[2] ?? '', 'approved', field(body, 'answers')));
       }
       if (method === 'POST' && parts.length === 4 && parts[1] === 'approvals' && parts[3] === 'deny') {
         return ok(decide(parts[2] ?? '', 'denied'));

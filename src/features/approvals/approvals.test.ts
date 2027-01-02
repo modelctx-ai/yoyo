@@ -147,17 +147,17 @@ describe('批准请求', () => {
     assert.match(inTask, /这一轮到此为止：别再调别的工具/);
     assert.equal(
       approvalQuestion([
-        { id: 1, summary: '写 a.md' },
-        { id: 2, summary: '跑命令：ls' },
+        { id: 1, tool: 'write', summary: '写 a.md' },
+        { id: 2, tool: 'write', summary: '跑命令：ls' },
       ]),
       '想做下面这几件事，要你批准（在工作台的「待批准」里点批准或拒绝）：\n#1 写 a.md\n#2 跑命令：ls',
     );
-    assert.match(approvalQuestion([{ id: 1, summary: '写 a.md' }]), /^想做下面这件事，要你批准/);
+    assert.match(approvalQuestion([{ id: 1, tool: 'write', summary: '写 a.md' }]), /^想做下面这件事，要你批准/);
     assert.ok(
       approvalQuestion([
-        { id: 1, summary: 'x'.repeat(200) },
-        { id: 2, summary: 'y'.repeat(200) },
-        { id: 3, summary: 'z'.repeat(200) },
+        { id: 1, tool: 'write', summary: 'x'.repeat(200) },
+        { id: 2, tool: 'write', summary: 'y'.repeat(200) },
+        { id: 3, tool: 'write', summary: 'z'.repeat(200) },
       ]).length <= 600,
     );
   });
