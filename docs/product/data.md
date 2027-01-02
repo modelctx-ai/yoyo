@@ -28,6 +28,7 @@ status: stable
 | `workspace/`                  | yoyo 读写文件的工作区（`files.workspace` 可以换地方），它写的、改的文件都在这里 |
 | `artifacts/<编号>/`             | 子任务交的文件（周报、表格、图），一个子任务一个目录；对应 `yoyo.db` 的 `artifacts` 表。子任务不删，这些也留着，在工作台或 `yoyo artifact rm` 删 |
 | `agents/`                     | 自己加的子 agent 类型，一个 `.md` 一种，见[日常使用](usage.md#子任务)                                  |
+| `mcp-logins.json`             | 登录过的 MCP 服务器的令牌，加密的；密钥在 macOS 钥匙串里（名字是 `yoyo`），所以拷到别的电脑上要重新登录 |
 | `skills/`                     | 你放的 Skill，一个目录一个，yoyo 只读不改，见[配置](configuration.md#放-skill) |
 | `updates/`                    | 更新时下载、取出的新版和换版本的记录 `swap.log`，下次更新时清掉                                      |
 | `inbox.jsonl`、`director.pid` | 命令和菜单交给常驻进程的请求；常驻进程的 pid                                                         |

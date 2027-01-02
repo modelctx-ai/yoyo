@@ -26,6 +26,10 @@ export interface Paths {
   readonly appBundle: string | null;
   /** yoyo.app 的外壳在跑时写下自己的进程号，更新时要等它退出。 */
   readonly appPidFile: string;
+  /** 远程 MCP 服务器登录以后的令牌，封着的。 */
+  readonly mcpLoginsFile: string;
+  /** 封令牌的密钥，只在没有钥匙串的系统上用。 */
+  readonly mcpLoginsKeyFile: string;
   /** 主人自己加的子 agent 类型，一个 `.md` 一种。 */
   readonly agentsDir: string;
   /** 主人放 Skill 的地方，一个带 `SKILL.md` 的目录一个。 */
@@ -58,6 +62,8 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
     playSource: join(root, 'src', 'adapters', 'voice', 'play.swift'),
     appBundle: env['YOYO_APP'] || null,
     appPidFile: join(dataDir, 'app.pid'),
+    mcpLoginsFile: join(dataDir, 'mcp-logins.json'),
+    mcpLoginsKeyFile: join(dataDir, 'mcp-logins.key'),
     agentsDir: join(dataDir, 'agents'),
     skillsDir: join(dataDir, 'skills'),
     artifactsDir: join(dataDir, 'artifacts'),

@@ -64,6 +64,7 @@ sources:
 | 只听 `127.0.0.1` | 局域网 |
 | Host 只认 `127.0.0.1:<端口>`、`localhost:<端口>`，别的 403 | DNS rebinding |
 | 带 Origin 的只认自己这两个，`Sec-Fetch-Site: cross-site` 一律 403 | 别的网页跨站请求 |
+| `/oauth/callback` 是例外：从授权服务器的网页跳过来，本来就跨站，也带不了令牌。Host 照查，只认登录时现做的 `state`，一个只用一次、10 分钟过期；回的那页只有一句话，没有脚本 | 别人塞进来的授权 |
 | `/api/` 都要 `Authorization: Bearer <令牌>`，常数时间比较；令牌每次启动新生成 | 没打开过页面的人 |
 | 写操作只收 `application/json`，正文最多 64 KiB（流式聊天的 `POST` 也是） | 表单跨站提交 |
 | 页面带 CSP：脚本和样式只认这次响应的 nonce，`connect-src 'self'`，`frame-ancestors 'none'`；`no-store`、`nosniff`、`no-referrer` | 注入、被嵌进别的页面、令牌随 Referer 带出去 |
@@ -103,8 +104,9 @@ sources:
 | `GET`、`POST /api/alarms`，`PATCH`、`DELETE /api/alarms/:id` | 日程：列、加、改、删；删记 `schedule-remove`。`PATCH` 正文里写了的项才改：`title`、`time`、`date`、`repeat`（`null` 是改成一次性，要有日期）、`weekday`、`kind`、`enabled`（`false` 暂停、`true` 恢复），规则和校验同 `addSchedule`（`updateSchedule`）；改了时间、日期、重复、星期几的清掉「最近响过」的记号，新时间当天照样响；记 `schedule-edit`（带改了哪几项）、`schedule-pause`、`schedule-resume`，什么都没变不记。类型不对、填错回 400，没有这条 404，回改好的这一条 |
 | `GET`、`POST /api/contacts`，`DELETE /api/contacts/:id` | 联系人：列、加、删；删记 `contact-remove` |
 | `POST /api/actions/whisper`、`/listen` | 写进收件箱，下一拍做 |
-| `GET /api/abilities` | 「能力」页：`tools`（`llm.tools`）、`servers`、`skills`、`broken`（用不了的 Skill 和原因）、`skillsOn`、`skillsDir`、`canReveal`。`servers` 列的是 `config.json` 里现在写着的，不带 `env`、`headers`；`state` 是 `connected`、`failed`（带 `error`）、`disabled`、`pending`（在连，或者刚改过、还没换上）、`off`（`llm.tools` 关着）；`tools` 每项是原名、`readOnly` 和现在算出来的 `permission` |
+| `GET /api/abilities` | 「能力」页：`tools`（`llm.tools`）、`servers`、`skills`、`broken`（用不了的 Skill 和原因）、`skillsOn`、`skillsDir`、`canReveal`。`servers` 列的是 `config.json` 里现在写着的，不带 `env`、`headers`；`state` 是 `connected`、`failed`（带 `error`，要登录的带 `loginRequired`）、`disabled`、`pending`（在连，或者刚改过、还没换上）、`off`（`llm.tools` 关着）；`tools` 每项是原名、`readOnly` 和现在算出来的 `permission` |
 | `POST /api/mcp` | 加一台：`{ name, target, env, headers, sandbox }`，`target` 是命令行或网址；重名回 409。`PATCH /api/mcp/:name` 收 `{ enabled }`，或者 `{ tool, permission }` 定一个工具怎么给，`DELETE` 删掉。都只改 `mcpServers` 这一段，记 `config-edit`，不带值 |
+| `POST /api/mcp/:name/login` | 开始登录，回授权页的 `url`；macOS 上已经打开了浏览器（`abilities` 的 `opensUrl`），别处由页面打开。`DELETE` 是退出登录。对面不行回 502 和原因 |
 | `PATCH /api/skills/:name` | `{ enabled }`，改 `skills.disabled`；没有这个 Skill 回 404 |
 | `POST /api/skills/reveal` | 在访达里打开放 Skill 的目录。只有 macOS 上有，别处回 503 |
 | `GET /api/config` | 打过码的整份原文、各开关的值、指纹、文件路径 |

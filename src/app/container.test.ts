@@ -9,6 +9,7 @@ import { describe, onTestFinished, test, vi } from 'vite-plus/test';
 import type { LocalToolRegistry } from '@modelctx-ai/ctx';
 import { MockLanguageModelV4 } from 'ai/test';
 
+import { startLoginServer } from '../brain/fixtures/login-server.ts';
 import { silentSfx, silentSynthesizer } from '../adapters/voice/silent.ts';
 import { decideApproval } from '../features/approvals/approvals.ts';
 import { localDateKey } from '../kernel/time.ts';
@@ -57,6 +58,9 @@ function mockText(text: string): MockLanguageModelV4 {
 function memoryBlocks(model: MockLanguageModelV4, call: number): number {
   return JSON.stringify(model.doGenerateCalls[call]!.prompt).split('<memory>').length - 1;
 }
+
+/** 浏览器从授权服务器跳过来：跨站，没有令牌。 */
+const jump = (target: URL) => fetch(target, { headers: { 'sec-fetch-site': 'cross-site' } });
 
 describe('container', () => {
   test('控制台舞台：没配的搜索、模型、工具都留空；close 可以调两次', async () => {
@@ -492,6 +496,60 @@ describe('container', () => {
     assert.ok(logger.lines.some((line) => line.includes('pace.decision 不对')));
     assert.ok(!logger.lines.join('\n').includes('jev-key'));
     await wrong.close();
+  });
+
+  test('要登录的 MCP：工作台里登录、浏览器跳回来就连上；退出就断开，令牌不留也不进日志', async () => {
+    const server = await startLoginServer();
+    onTestFinished(() => server.close());
+    const paths = tempPaths();
+    const raw = { stage: 'console', llm: { ...LLM, tools: true }, mcpServers: { docs: { url: server.url } } };
+    writeFileSync(paths.configFile, JSON.stringify(raw));
+    const logger = memoryLogger();
+    const overrides = { logger, platform: 'linux' as const, model: mockText('嗯') };
+    const app = await createApp(parseConfig(raw), paths, overrides);
+    onTestFinished(() => app.close());
+    const web = (await app.openWeb())!;
+    const call = async (method: string, path: string, body?: unknown): Promise<any> => {
+      const response = await fetch(`${web.origin}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${web.token}`, 'content-type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: response.status, ...((await response.json()) as object) };
+    };
+    const docs = async () => (await call('GET', '/api/abilities')).servers[0];
+    assert.equal((await docs()).loginRequired, true);
+    assert.ok(logger.lines.some((line) => line.includes('MCP docs 要登录')));
+
+    const { url } = await call('POST', '/api/mcp/docs/login', {});
+    const back = server.approve(new URL(url));
+    assert.equal(back.origin + back.pathname, `${web.origin}/oauth/callback`);
+    const forged = new URL(back);
+    forged.searchParams.set('state', 'guess');
+    assert.equal((await jump(forged)).status, 400);
+    const landed = await jump(back);
+    assert.equal(landed.status, 200);
+    assert.match(await landed.text(), /docs 登录好了/);
+    assert.match(await (await jump(back)).text(), /登录过期了/, '一次登录只认一次');
+    await vi.waitFor(async () => assert.equal((await docs()).loggedIn, true));
+    assert.ok(app.tools?.has('docs__search'));
+
+    // 重启以后不用再登录
+    const again = await createApp(parseConfig(raw), paths, overrides);
+    assert.ok(again.tools?.has('docs__search'));
+    await again.close();
+
+    assert.equal((await call('DELETE', '/api/mcp/docs/login')).status, 200);
+    assert.equal((await docs()).loginRequired, true);
+    assert.equal(app.tools?.has('docs__search'), false);
+    assert.equal(readFileSync(paths.mcpLoginsFile, 'utf8').trim(), '{}');
+    assert.doesNotMatch(logger.lines.join('\n'), /access-|refresh-|code=/);
+
+    // 删掉这一台，登录一起删
+    await call('GET', '/api/abilities');
+    writeFileSync(paths.mcpLoginsFile, '{"docs":"AA=="}');
+    assert.equal((await call('DELETE', '/api/mcp/docs')).status, 200);
+    assert.equal(readFileSync(paths.mcpLoginsFile, 'utf8').trim(), '{}');
   });
 
   test('换配置重建时接着用上一个的排期、管理页端口和令牌；端口被占了就随机挑', async () => {

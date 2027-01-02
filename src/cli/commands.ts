@@ -34,6 +34,7 @@ import {
 } from '../app/settings.ts';
 import { loadAgentProfiles } from '../app/agents.ts';
 import { addServer, listServers, permitTool, removeServer, toggleServer } from '../app/mcp-servers.ts';
+import { forgetLogin } from '../brain/mcp-logins.ts';
 import type { Paths } from '../app/paths.ts';
 import {
   checkUpdate,
@@ -1152,7 +1153,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
         '改的是 config.json 的 mcpServers，常驻进程一两秒内换上。add 给一条命令（带空格要加引号）或一个网址，' +
         '命令缺省关进沙箱，--domains、--write 放行能连的域名和能写的目录，逗号隔开；--no-sandbox 不进沙箱。' +
         'permit 定工具怎么给：allow 直接用，ask 先问，deny 不给，auto 是服务器说只读的直接用、别的先问；工具写 * 管没单独写的。' +
-        '要密钥的在工作台「能力」里加。连没连上看工作台或日志。',
+        '要密钥的在工作台「能力」里加。连没连上看工作台或日志，要登录的也在那里登录。',
       verbs: [
         {
           name: 'list',
@@ -1220,6 +1221,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
           run(_flags, args) {
             const name = serverName(args);
             removeServer(env.paths.configFile, name);
+            forgetLogin(env.paths.mcpLoginsFile, name);
             recordServer(env, `删了 MCP ${name}`);
             env.out(`删了 ${name}`);
           },

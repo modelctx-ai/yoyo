@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'vite-plus/test';
+import { describe, onTestFinished, test } from 'vite-plus/test';
 
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 import { createOrchestrator, createToolRegistry, tool } from '@modelctx-ai/ctx';
-import { connectorFor, type McpConnector, type McpServerConfig } from '@modelctx-ai/ctx-mcp';
+import {
+  connectorFor,
+  createMcpAuth,
+  type McpCredentials,
+  type McpConnector,
+  type McpServerConfig,
+} from '@modelctx-ai/ctx-mcp';
 import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
 
@@ -16,6 +22,7 @@ import { parseConfig } from '../app/config.ts';
 import type { Logger } from '../ports/index.ts';
 import { generateReply } from './compose.ts';
 import { createYoyoContext, recordUser } from './context.ts';
+import { startLoginServer } from './fixtures/login-server.ts';
 import { createYoyoHarness } from './harness.ts';
 import { connectMcp, mcpLogger, mcpServerOf } from './mcp.ts';
 
@@ -134,6 +141,31 @@ function setup(sandbox: unknown) {
     env: { PATH: fixtures },
   };
   return { home, config, sandboxOptions };
+}
+
+/** 连着一台要登录的假服务器。 */
+async function loginSetup(options: Parameters<typeof startLoginServer>[0], server: object = {}) {
+  const web = await startLoginServer(options);
+  const saved = new Map<string, McpCredentials>();
+  const auth = createMcpAuth({
+    redirectUrl: () => 'http://127.0.0.1:7/back',
+    store: {
+      load: async (name) => saved.get(name),
+      save: async (name, value) => void (value ? saved.set(name, value) : saved.delete(name)),
+    },
+  });
+  const registry = createToolRegistry();
+  const logger = recorder();
+  const mcp = (await connectMcp({ web: { url: web.url, ...server } }, registry, logger, {
+    auth,
+    loggedIn: (name) => saved.has(name),
+    reconnectDelaysMs: [1, 1],
+  }))!;
+  onTestFinished(async () => {
+    await mcp.close();
+    await web.close();
+  });
+  return { web, registry, logger, mcp };
 }
 
 describe('brain/mcp', () => {
@@ -402,6 +434,50 @@ describe('brain/mcp', () => {
       assert.equal(logger.lines[1], 'warn MCP web 的工具列表没刷新成，先用原来的：boom');
       assert.ok(has(registry));
       await hub.close();
+    });
+  });
+
+  describe('登录', () => {
+    test('没登录只记一行，不重连；登录失效了撤掉工具，也不重连', async () => {
+      const { web, registry, logger, mcp } = await loginSetup({});
+      assert.deepEqual(logger.lines, ['warn MCP web 要登录，在工作台的「能力」里点登录']);
+      assert.deepEqual(mcp.states(), [
+        { name: 'web', boxed: false, state: 'failed', error: '要登录', loginRequired: true, tools: [] },
+      ]);
+      await mcp.finishLogin(web.approve(await mcp.login('web')));
+      await until(() => has(registry), '登录以后工具进来');
+      const call = { id: '1', name: 'web__search', input: {} };
+      web.expire();
+      assert.deepEqual(await mcp.execute(call, { session: 's' }), { type: 'text', text: '找到一条' }, '过期了自己续');
+
+      web.expire(true);
+      assert.equal((await mcp.execute(call, { session: 's' })).type, 'error');
+      assert.equal(has(registry), false);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      assert.deepEqual(logger.lines.slice(1), [
+        'info MCP web 登录好了',
+        'info MCP web 已连上，1 个工具',
+        'warn MCP web 的登录失效了，在工作台的「能力」里重新登录',
+      ]);
+    });
+
+    test('不让自己登记的，说要写 clientId；写了就用它', async () => {
+      const { mcp } = await loginSetup({ register: false });
+      await assert.rejects(mcp.login('web'), /oauth\.clientId/);
+      const own = await loginSetup({ register: false }, { oauth: { clientId: 'mine', scope: 'notes:read' } });
+      const page = await own.mcp.login('web');
+      assert.equal(page.searchParams.get('client_id'), 'mine');
+      assert.equal(page.searchParams.get('scope'), 'notes:read');
+    });
+
+    test('不同意、服务器出错都说一句中文，不带服务器回的原文', async () => {
+      const { web, mcp } = await loginSetup({ broken: true });
+      const back = web.approve(await mcp.login('web'));
+      await assert.rejects(mcp.finishLogin(back), { message: '授权服务器回了 500' });
+      const refused = web.approve(await mcp.login('web'));
+      refused.searchParams.set('error', 'access_denied');
+      await assert.rejects(mcp.finishLogin(refused), /授权没有同意/);
+      await assert.rejects(mcp.login('notes'), /不用登录/);
     });
   });
 

@@ -9,6 +9,7 @@ import {
   type LanguageModel,
   type ToolRegistry,
 } from '@modelctx-ai/ctx';
+import { createMcpAuth } from '@modelctx-ai/ctx-mcp';
 
 import { createConsoleHost } from '../adapters/console/host.ts';
 import { createDshPetHost } from '../adapters/dsh-pet/host.ts';
@@ -18,6 +19,7 @@ import {
   startHotkeyHelper,
   type HotkeyHelper,
 } from '../adapters/platform/macos.ts';
+import { createFileVault, createKeychainVault } from '../adapters/platform/keychain.ts';
 import { noopClipboard, noopOpener } from '../adapters/platform/noop.ts';
 import { createAnysearch } from '../adapters/search/anysearch.ts';
 import { createAfplayPlayer } from '../adapters/voice/afplay.ts';
@@ -42,6 +44,7 @@ import {
   openMemoryStore,
   type YoyoMemory,
 } from '../brain/memory.ts';
+import { createMcpLogins } from '../brain/mcp-logins.ts';
 import { connectMcp, type YoyoMcp } from '../brain/mcp.ts';
 import { createLanguageModel } from '../brain/model.ts';
 import { agentTasksSource, clipboardSource, taskSource } from '../brain/sources.ts';
@@ -56,6 +59,7 @@ import type {
   ArtifactFiles,
   AudioPlayer,
   Clipboard,
+  KeyVault,
   Logger,
   PetHost,
   Recorder,
@@ -80,7 +84,7 @@ import { createTaskRunner, type TaskRunner } from '../runtime/tasks.ts';
 import { createArtifactFiles } from '../storage/artifacts.ts';
 import { openDatabase } from '../storage/db.ts';
 import { createRepos } from '../storage/repos.ts';
-import { startWeb, type WebServer } from '../web/server.ts';
+import { LOGIN_CALLBACK, startWeb, type WebServer } from '../web/server.ts';
 import { loadAgentProfiles } from './agents.ts';
 import { createCliRunner } from './cli.ts';
 import { derived, liveConfig, speechKey, speechReady, type AnysearchConfig, type Config } from './config.ts';
@@ -153,6 +157,8 @@ export interface AppOverrides extends Partial<AppServices> {
   readonly mcpWaitMs?: number;
   /** MCP 服务器中途要主人填东西时问不问，见 `connectMcp` 的 `questions`：只有常驻进程等得到答案。 */
   readonly mcpQuestions?: boolean;
+  /** 测试用：封 MCP 登录的密钥放哪。缺省 macOS 用钥匙串，别的系统用 `mcpLoginsKeyFile`。 */
+  readonly vault?: KeyVault;
 }
 
 /** 换配置重建应用时从上一个接过来的：碎碎念的排期（不然一换就马上说一句），管理页的端口和令牌（开着的页面接着能用）。 */
@@ -269,6 +275,14 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
   const actions: ActionTable = new Map();
   const askDeps = { actions, gate: createApprovalGate({ repos }) };
   let mcp: YoyoMcp | null = null;
+  /** 管理页开在哪，MCP 登录完浏览器回到它那里。没开管理页就没法登录，只用存着的。 */
+  let webOrigin = 'http://127.0.0.1';
+  const logins = createMcpLogins({
+    file: paths.mcpLoginsFile,
+    vault:
+      overrides.vault ??
+      (mac ? createKeychainVault({ service: 'yoyo', account: 'mcp-logins' }) : createFileVault(paths.mcpLoginsKeyFile)),
+  });
   let tools = overrides.tools;
   if (!tools && config.llm.tools) {
     const local = createYoyoTools({ repos, search, cli, tasks: config.tasks.enabled, agents, skills: skills !== null });
@@ -290,6 +304,8 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
       sandbox: { config: config.sandbox, dataDir: paths.dataDir, configFile: paths.configFile },
       current: () => live.get().mcpServers,
       gate: askDeps.gate,
+      auth: createMcpAuth({ store: logins, redirectUrl: () => webOrigin + LOGIN_CALLBACK, clientName: 'yoyo' }),
+      loggedIn: (name) => logins.has(name),
       ...(overrides.mcpWaitMs !== undefined ? { waitMs: overrides.mcpWaitMs } : {}),
       ...(overrides.mcpQuestions ? { questions: true } : {}),
     });
@@ -570,6 +586,8 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
             app: paths.appBundle !== null,
             bashProblem,
             mcp: () => mcp?.states() ?? [],
+            ...(mcp ? { mcpLogin: mcp } : {}),
+            ...(mac ? { openUrl: (url: string) => opener.open(url) } : {}),
             logger,
             port,
             ...(resume?.webToken ? { token: resume.webToken } : {}),
@@ -581,6 +599,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
           .then((server) => {
             // 令牌只在这个地址里：命令行的 `yoyo web open` 从这里取
             repos.kv.set('web-url', server.url);
+            webOrigin = server.origin;
             return server;
           });
         web = pending;

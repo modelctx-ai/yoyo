@@ -29,6 +29,9 @@ export interface WebOptions extends WebDeps {
   readonly logger?: Logger;
 }
 
+/** MCP 服务器登录完，浏览器回到这里。 */
+export const LOGIN_CALLBACK = '/oauth/callback';
+
 /** 请求正文上限：接口收的都是一小段 JSON。 */
 const MAX_BODY = 64 * 1024;
 
@@ -116,6 +119,17 @@ function page(res: ServerResponse): void {
   res.end(pageHtml(nonce));
 }
 
+/** 登录完给主人看的一页：只有一句话，没有脚本。 */
+function loginPage(res: ServerResponse, status: number, text: string): void {
+  const escaped = text.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
+  res.writeHead(status, {
+    ...COMMON_HEADERS,
+    'content-type': 'text/html; charset=utf-8',
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+  });
+  res.end(`<!doctype html><meta charset="utf-8"><title>yoyo</title><h1>${escaped}</h1>`);
+}
+
 function authorized(req: IncomingMessage, token: string): boolean {
   const given = Buffer.from(/^bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? '');
   const expected = Buffer.from(token);
@@ -143,13 +157,24 @@ export function startWeb(options: WebOptions): Promise<WebServer> {
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!hosts.has((req.headers.host ?? '').toLowerCase())) return send(res, 403, { error: 'host not allowed' });
+    const method = req.method ?? 'GET';
+    const path = req.url ?? '/';
+    const url = new URL(path, 'http://yoyo.local');
+    const { pathname } = url;
+    // 从授权服务器的网页跳过来的，本来就是跨站、带不了令牌：认的是登录时现做的 `state`，一个只用一次
+    if (method === 'GET' && pathname === LOGIN_CALLBACK && options.mcpLogin) {
+      try {
+        const name = await options.mcpLogin.finishLogin(url);
+        return loginPage(res, 200, `${name} 登录好了，可以关掉这一页`);
+      } catch (error) {
+        logger?.warn(`MCP 登录没成：${errorText(error)}`);
+        return loginPage(res, 400, `没登录成：${errorText(error)}`);
+      }
+    }
     const origin = req.headers.origin;
     if (origin !== undefined && !origins.has(origin.toLowerCase()))
       return send(res, 403, { error: 'origin not allowed' });
     if (req.headers['sec-fetch-site'] === 'cross-site') return send(res, 403, { error: 'cross-site request' });
-    const method = req.method ?? 'GET';
-    const path = req.url ?? '/';
-    const pathname = new URL(path, 'http://yoyo.local').pathname;
     if (!pathname.startsWith('/api/')) {
       if (method === 'GET' && (pathname === '/' || pathname === '/index.html')) return page(res);
       return send(res, 404, { error: 'not found' });

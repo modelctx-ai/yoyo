@@ -13,8 +13,11 @@ import {
   connectorFor,
   createMcpHub,
   namespaced,
+  type McpAuth,
+  type McpAuthTarget,
   type McpConnector,
   type McpHub,
+  type McpOAuthConfig,
   type McpServerConfig,
   type McpServers,
 } from '@modelctx-ai/ctx-mcp';
@@ -52,6 +55,10 @@ export interface ConnectMcpOptions {
   readonly gate?: ApprovalGate;
   /** 服务器中途要主人填东西时，经 `gate` 问主人。答案要交回这个进程里的连接，所以只有常驻进程给；不给就告诉服务器不支持。 */
   readonly questions?: boolean;
+  /** 远程服务器的登录：存着的令牌用来连接；不给就不登录，要登录的服务器连不上。 */
+  readonly auth?: McpAuth;
+  /** 这一台存着登录没有。 */
+  readonly loggedIn?: (name: string) => boolean;
   /** 测试用：断开以后每次重连前等多久，毫秒；缺省 `RECONNECT_DELAYS_MS`。 */
   readonly reconnectDelaysMs?: readonly number[];
   /** 最多等这么久就返回，没连上的在后台接着连，连上了工具自己进注册表。缺省 `CONNECT_WAIT_MS`，0 是不等。 */
@@ -101,6 +108,22 @@ function pairs(value: unknown): Record<string, string> | undefined {
   return out;
 }
 
+/** 主人在服务器那边自己建的应用。没写 `clientId` 的当没写：登录时自己登记。 */
+function oauthOf(value: unknown): McpOAuthConfig | undefined {
+  if (!isRecord(value)) return undefined;
+  const clientId = textOf(value['clientId'])?.trim();
+  if (!clientId) return undefined;
+  const clientSecret = textOf(value['clientSecret'])?.trim();
+  const issuer = textOf(value['issuer'])?.trim();
+  const scope = textOf(value['scope'])?.trim();
+  return {
+    clientId,
+    ...(clientSecret ? { clientSecret } : {}),
+    ...(issuer ? { issuer } : {}),
+    ...(scope ? { scope } : {}),
+  };
+}
+
 function enabledOf(value: unknown): boolean | undefined {
   if (value === true || value === 'true') return true;
   if (value === false || value === 'false') return false;
@@ -136,7 +159,14 @@ export function mcpServerOf(raw: unknown): McpServerConfig | null {
   if (url) {
     const type = raw['type'] === 'http' || raw['type'] === 'sse' ? raw['type'] : undefined;
     const headers = pairs(raw['headers']);
-    return { url, ...(type ? { type } : {}), ...(headers ? { headers } : {}), ...shared };
+    const oauth = oauthOf(raw['oauth']);
+    return {
+      url,
+      ...(type ? { type } : {}),
+      ...(headers ? { headers } : {}),
+      ...(oauth ? { oauth } : {}),
+      ...shared,
+    };
   }
   return null;
 }
@@ -197,6 +227,22 @@ function reasonText(error: string): string {
   return match ? `等了 ${waitText(Number(match[1]))}没回应` : error;
 }
 
+const LOGIN_REQUIRED = '要登录';
+
+/** 登录没成的错误换成中文。`@ai-sdk/mcp` 会把服务器回的原文写进报错，里面可能有令牌：只认得几种，别的不带原文。 */
+function loginProblem(error: unknown): Error {
+  const text = errorText(error);
+  if (text.includes('does not support dynamic client registration'))
+    return new Error('这台不让 yoyo 自己登记，要在 config.json 里给它写 oauth.clientId');
+  if (text.includes('expired or was not started here')) return new Error('这次登录过期了，回 yoyo 再点一次登录');
+  if (text.startsWith('Authorization was refused')) return new Error('授权没有同意');
+  if (text.startsWith('Incompatible auth server') || text.startsWith('OAuth authorization URL is not allowed'))
+    return new Error(`它的登录 yoyo 用不了：${text}`);
+  if (text === 'fetch failed') return new Error(reasonText(text));
+  const status = /^HTTP (\d{3})\b/.exec(text)?.[1];
+  return new Error(status ? `授权服务器回了 ${status}` : '授权服务器的回答不对');
+}
+
 function errorOf(data: Readonly<Record<string, unknown>> | undefined): string {
   const error = data?.['error'];
   return typeof error === 'string' && error ? error : '原因不明';
@@ -245,6 +291,10 @@ export interface McpServerState {
   readonly tools: readonly McpToolState[];
   /** 没连上的原因。 */
   readonly error?: string;
+  /** 要主人登录才连得上。 */
+  readonly loginRequired?: true;
+  /** 用登录连着的，能退出。 */
+  readonly loggedIn?: true;
   /** 在沙箱里。 */
   readonly boxed: boolean;
 }
@@ -256,6 +306,12 @@ export interface YoyoMcp extends McpHub {
   permission(tool: string): McpPermission | null;
   /** 主人批准以后照做的动作；不是哪台服务器的工具就没有。刚重启还没连上的，做的时候等它连。 */
   action(tool: string): Action | undefined;
+  /** 开始登录一台，返回要在浏览器里打开的地址。 */
+  login(name: string): Promise<URL>;
+  /** 浏览器带着授权回来了：换成令牌存好，接着在后台连。返回是哪台。 */
+  finishLogin(callback: URL): Promise<string>;
+  /** 退出登录：删掉本机的令牌，连接跟着断开。 */
+  logout(name: string): Promise<void>;
   /** 开关改了：把写过的注册表按新的重写一遍，不重连。 */
   repermit(): void;
 }
@@ -279,6 +335,8 @@ export async function connectMcp(
   const retrying = new Map<string, ReturnType<typeof setTimeout>>();
   /** 最近一次重连上的时刻和那是第几次。 */
   const recovered = new Map<string, { readonly at: number; readonly attempt: number }>();
+  /** 正在退出登录的：断开是主人要的。 */
+  const leaving = new Set<string>();
   let closing = false;
 
   function retry(name: string, attempt: number): void {
@@ -290,6 +348,8 @@ export async function connectMcp(
         if (status?.state === 'connected') {
           recovered.set(name, { at: Date.now(), attempt });
           logger.info(`MCP ${name} 重新连上了，${status.tools.length} 个工具`);
+        } else if (status?.state === 'failed' && status.loginRequired) {
+          logger.warn(`MCP ${name} ${LOGIN_REQUIRED}，在工作台的「能力」里点登录`);
         } else if (attempt + 1 < delays.length) {
           const why = status?.state === 'failed' ? `：${reasonText(status.error)}` : '';
           logger.warn(`MCP ${name} 还没连上${why}，${waitText(delays[attempt + 1]!)}后再试`);
@@ -323,6 +383,18 @@ export async function connectMcp(
       },
     });
 
+  /** 用着的时候令牌续不了：ctx-mcp 撤掉工具，重连也没用，只记一行。 */
+  const watched = (auth: McpAuth): McpAuth => ({
+    ...auth,
+    provider: (name, target, onLoginRequired) =>
+      auth.provider(name, target, () => {
+        const live = hub.status().find((item) => item.name === name)?.state === 'connected';
+        onLoginRequired?.();
+        if (live && !closing && !leaving.has(name))
+          logger.warn(`MCP ${name} 的登录失效了，在工作台的「能力」里重新登录`);
+      }),
+  });
+
   const questions = options.questions && options.gate ? createMcpQuestions(options.gate, logger) : null;
   const hub = createMcpHub(valid, {
     clientName: 'yoyo',
@@ -330,6 +402,7 @@ export async function connectMcp(
     connector,
     timeoutMs: CONNECT_TIMEOUT_MS,
     ...(questions ? { onInput: (request) => questions.onInput(request) } : {}),
+    ...(options.auth ? { auth: watched(options.auth) } : {}),
   });
   const current = options.current ?? (() => servers);
   const execute = (call: ToolCall, context: ExecutionContext): Promise<ToolOutput> => hub.execute(call, context);
@@ -370,6 +443,8 @@ export async function connectMcp(
       if (closing) return;
       const where = boxed.has(status.name) ? '（在沙箱里）' : '';
       if (status.state === 'connected') logger.info(`MCP ${status.name} 已连上${where}，${status.tools.length} 个工具`);
+      else if (status.state === 'failed' && status.loginRequired)
+        logger.warn(`MCP ${status.name} ${LOGIN_REQUIRED}，在工作台的「能力」里点登录`);
       else if (status.state === 'failed') logger.warn(`MCP ${status.name} 没连上：${reasonText(status.error)}`);
       else logger.info(`MCP ${status.name} 没启用`);
     }
@@ -380,6 +455,12 @@ export async function connectMcp(
     delay(options.waitMs ?? CONNECT_WAIT_MS, undefined, { signal: waited.signal }).catch(() => {}),
   ]);
   waited.abort();
+
+  function targetOf(name: string): McpAuthTarget {
+    const server = valid[name];
+    if (!options.auth || !server || !('url' in server)) throw new Error('这台不用登录');
+    return { url: server.url, ...(server.oauth ? { oauth: server.oauth } : {}) };
+  }
 
   const stop = (): void => {
     closing = true;
@@ -392,6 +473,38 @@ export async function connectMcp(
     permission,
     repermit() {
       for (const view of views.values()) hub.registerInto(view);
+    },
+    async login(name) {
+      const target = targetOf(name);
+      try {
+        return await options.auth!.login(name, target);
+      } catch (error) {
+        throw loginProblem(error);
+      }
+    },
+    async finishLogin(callback) {
+      if (!options.auth) throw new Error('这里没法登录');
+      const name = await options.auth.finish(callback).catch((error: unknown) => Promise.reject(loginProblem(error)));
+      logger.info(`MCP ${name} 登录好了`);
+      void (async () => {
+        const status = (await hub.connect()).find((item) => item.name === name);
+        if (closing) return;
+        if (status?.state === 'connected') logger.info(`MCP ${name} 已连上，${status.tools.length} 个工具`);
+        else if (status?.state === 'failed') logger.warn(`MCP ${name} 没连上：${reasonText(status.error)}`);
+      })().catch((error: unknown) => logger.warn(`MCP ${name} 连接出错：${errorText(error)}`));
+      return name;
+    },
+    async logout(name) {
+      targetOf(name);
+      leaving.add(name);
+      try {
+        await options.auth!.logout(name);
+        // 没了令牌，再问它一声就会要登录，连接在那时断开、工具撤掉
+        await hub.refresh(name);
+      } finally {
+        leaving.delete(name);
+      }
+      logger.info(`MCP ${name} 退出登录了`);
     },
     async tools() {
       return (await hub.tools()).flatMap((item) => gatedDefinition(item, permission(item.name) ?? 'deny') ?? []);
@@ -447,7 +560,14 @@ export async function connectMcp(
         const at = { name, boxed: boxed.has(name) };
         if (written[name]?.enabled === false) return { ...at, state: 'disabled', tools: [] };
         if (status?.state === 'connected')
-          return { ...at, state: 'connected', tools: status.tools.map((tool) => toolOf(tool, name, all)) };
+          return {
+            ...at,
+            state: 'connected',
+            tools: status.tools.map((tool) => toolOf(tool, name, all)),
+            ...(options.loggedIn?.(name) ? { loggedIn: true } : {}),
+          };
+        if (status?.state === 'failed' && status.loginRequired)
+          return { ...at, state: 'failed', error: LOGIN_REQUIRED, loginRequired: true, tools: [] };
         const problem = blocked.get(name) ?? (written[name] ? undefined : '要有 command 或 url');
         const error = status?.state === 'failed' ? reasonText(status.error) : problem;
         return { ...at, tools: [], ...(error ? { state: 'failed', error } : { state: 'connecting' }) };
