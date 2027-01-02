@@ -104,6 +104,10 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .apv .preview { margin: 0; }
 .apv .why { color: var(--muted); font-size: 13px; }
 .apv.settled { opacity: .88; }
+.taskform.question-form { margin: 0; max-width: 440px; }
+.question-form .check { flex-direction: row; align-items: center; gap: 8px; }
+.question-form .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.question-form .group { display: flex; flex-direction: column; gap: 6px; }
 .card.pending { background: var(--side); border-style: dashed; color: var(--muted); }
 .card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
 .card-head .side-note { margin-left: auto; }
@@ -534,6 +538,9 @@ var approvalList = [];
 var approvalIndex = {};
 var approvalOpen = {};
 var approvalDetails = {};
+/** 要你填的表单，按编号留着：列表隔几秒重画一次，填到一半的不能丢 */
+var questionForms = {};
+var QUESTION_STATES = { pending: "等你填", approved: "填了", denied: "没答", expired: "过期了" };
 var APPROVAL_STATES = { pending: "等批准", approved: "批准了", denied: "拒绝了", expired: "过期了" };
 var TOOL_LABELS = { read: "读文件", write: "写文件", edit: "改文件", bash: "跑命令" };
 var PARAM_LABELS = { path: "路径", content: "内容", old: "原文", "new": "换成", all: "每处都换", command: "命令", timeout: "最长几秒", offset: "从第几行", limit: "读几行" };
@@ -607,7 +614,8 @@ function approvalAskCard(event) {
   var who = event.task ? "子任务 #" + event.task + " 想做的" : "yoyo 想做的";
   var pending = !item || item.state === "pending";
   var kind = !item || item.state === "pending" ? "ask" : item.state === "approved" ? "done" : "failed";
-  return eventRow(kind, "shield", "要你批准：" + (event.text || ""), who + (pending ? " · 在「待批准」里点批准或拒绝" : ""), item ? APPROVAL_STATES[item.state] : "", event.text || "", function () { show("approvals"); });
+  var asked = event.tool === "mcp_question";
+  return eventRow(kind, "shield", (asked ? "" : "要你批准：") + (event.text || ""), who + (pending ? (asked ? " · 在「待批准」里填" : " · 在「待批准」里点批准或拒绝") : ""), item ? (asked ? QUESTION_STATES : APPROVAL_STATES)[item.state] : "", event.text || "", function () { show("approvals"); });
 }
 
 /** 批准请求有了结论，写回主线程的那一条 */
@@ -1129,7 +1137,7 @@ var views = {
     // 先拿子任务：对话里派出去的那张卡片要显示进度
     return Promise.all([Promise.all([loadTasks().catch(function () {}), loadApprovals().catch(function () {})]).then(function () { return loadThread(false); }), loadStatus()]);
   } },
-  approvals: { title: "待批准", sub: "yoyo 想做、要你点头的事：读写文件、跑命令、用 MCP 工具", load: function () {
+  approvals: { title: "待批准", sub: "yoyo 想做、要你点头的事，和 MCP 服务器要你填的", load: function () {
     return loadApprovals();
   } },
   task: { title: "子任务", sub: "yoyo 派到后台的事", load: function () {
@@ -1416,18 +1424,18 @@ function loadApprovals() {
     count.textContent = String(waiting);
     count.hidden = waiting === 0;
     thread.approvals = list.map(function (item) { return item.id + item.state; }).join(",");
-    if (current === "approvals") renderApprovals();
+    if (current === "approvals" && !answering()) renderApprovals();
   });
 }
 
 /** 参数摊开：每个字段一块，内容、原文、命令原样放进去 */
-function paramsNode(input) {
+function paramsNode(input, labels) {
   var rows = [];
   if (input && typeof input === "object") {
     Object.keys(input).forEach(function (key) {
       var value = input[key];
       var text = typeof value === "string" ? value : JSON.stringify(value);
-      rows.push(h("div", { class: "param" }, [h("div", { class: "k", text: PARAM_LABELS[key] || key }), h("pre", { class: "preview", text: text })]));
+      rows.push(h("div", { class: "param" }, [h("div", { class: "k", text: (labels || PARAM_LABELS)[key] || key }), h("pre", { class: "preview", text: text })]));
     });
   } else {
     rows.push(h("pre", { class: "preview", text: String(input) }));
@@ -1442,11 +1450,12 @@ function reloadApprovals() {
   loadStatus().catch(function () {});
 }
 
-function decide(item, verdict, button, other) {
+function decide(item, verdict, button, other, body) {
   button.disabled = true;
   other.disabled = true;
-  api("POST", "/api/approvals/" + item.id + "/" + verdict, {}).then(function () {
-    toast(verdict === "approve" ? "批准了，yoyo 马上照做" : "拒绝了，不做");
+  api("POST", "/api/approvals/" + item.id + "/" + verdict, body || {}).then(function () {
+    if (item.question) toast(verdict === "approve" ? "交过去了，接着做" : "告诉它你不填");
+    else toast(verdict === "approve" ? "批准了，yoyo 马上照做" : "拒绝了，不做");
     reloadApprovals();
   }, function (error) {
     button.disabled = false;
@@ -1456,28 +1465,90 @@ function decide(item, verdict, button, other) {
   });
 }
 
+/** 正在填要你填的东西：这时不重画，免得打断输入法 */
+function answering() {
+  var active = document.activeElement;
+  return Boolean(active && active.matches(".question-form input, .question-form select"));
+}
+
+/** 一项怎么填，\`read\` 取填的值 */
+function questionInput(field) {
+  var initial = field.initial;
+  if (field.kind === "boolean") {
+    var box = h("input", { type: "checkbox" });
+    box.checked = initial === true;
+    return { node: h("label", { class: "check" }, [box, h("span", { text: field.label })]), read: function () { return box.checked; } };
+  }
+  if (field.kind === "choices") {
+    var boxes = field.options.map(function (option) {
+      var one = h("input", { type: "checkbox", value: option.value });
+      one.checked = Array.isArray(initial) && initial.indexOf(option.value) >= 0;
+      return { input: one, node: h("label", { class: "check" }, [one, h("span", { text: option.label })]) };
+    });
+    return {
+      node: h("div", { class: "group", role: "group", "aria-label": field.label }, [h("span", { class: "k", text: field.label })].concat(boxes.map(function (one) { return one.node; }))),
+      read: function () { return boxes.filter(function (one) { return one.input.checked; }).map(function (one) { return one.input.value; }); },
+    };
+  }
+  var input;
+  if (field.kind === "choice") {
+    input = choices(h("select", {}), [["", "选一个"]].concat(field.options.map(function (option) { return [option.value, option.label]; })), initial === undefined ? "" : String(initial));
+  } else {
+    var types = { date: "date", email: "email", uri: "url" };
+    input = h("input", field.kind === "number" ? { type: "number", step: "any" } : { type: types[field.format] || "text" });
+    if (initial !== undefined) input.value = String(initial);
+  }
+  if (field.required) input.required = true;
+  return { node: h("label", {}, [h("span", { class: "k", text: field.label }), input]), read: function () { return input.value; } };
+}
+
+/** MCP 服务器中途要你填的：填完交给它，或者不填 */
+function questionForm(item) {
+  if (questionForms[item.id]) return questionForms[item.id];
+  var inputs = item.question.fields.map(function (field) {
+    var input = questionInput(field);
+    if (field.hint) input.node.appendChild(h("span", { class: "note", text: field.hint }));
+    return { key: field.key, node: input.node, read: input.read };
+  });
+  var deny = h("button", { class: "plain", type: "button", text: "不填" });
+  var send = h("button", { class: "primary", type: "submit", text: "交给它" });
+  var form = h("form", { class: "taskform question-form" }, inputs.map(function (input) { return input.node; }).concat([h("div", { class: "acts" }, [deny, send])]));
+  deny.addEventListener("click", function () { decide(item, "deny", deny, send); });
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    document.activeElement.blur();
+    var answers = {};
+    inputs.forEach(function (input) { answers[input.key] = input.read(); });
+    decide(item, "approve", send, deny, { answers: answers });
+  });
+  questionForms[item.id] = form;
+  return form;
+}
+
 /** 一条批准请求：工具、摘要、谁要的；能展开看完整参数；等批准的有「批准」「拒绝」，批过的写结论和结果 */
 function approvalCard(item, redraw) {
   var open = Boolean(approvalOpen[item.id]);
   var pending = item.state === "pending";
   var who = item.task ? "子任务 #" + item.task : "yoyo";
   var head = h("div", { class: "apv-head" }, [
-    h("span", { class: "tag work", text: TOOL_LABELS[item.tool] || item.tool }),
-    h("div", { class: "what", text: item.summary }),
+    h("span", { class: "tag work", text: item.question ? item.question.server : TOOL_LABELS[item.tool] || item.tool }),
+    h("div", { class: "what", text: item.question ? item.question.message : item.summary }),
     h("span", { class: "side-note", text: who + " · " + when(item.createdAt) }),
   ]);
   var parts = [head];
+  if (item.question && pending) return h("section", { class: "card apv ask" }, [head, questionForm(item)]);
   if (!pending) {
-    parts.push(h("div", { class: "why" }, [h("span", { class: "badge " + (item.state === "approved" ? "done" : item.state === "denied" ? "failed" : "waiting"), text: APPROVAL_STATES[item.state] }), document.createTextNode(item.note ? " " + item.note : "")]));
+    parts.push(h("div", { class: "why" }, [h("span", { class: "badge " + (item.state === "approved" ? "done" : item.state === "denied" ? "failed" : "waiting"), text: (item.question ? QUESTION_STATES : APPROVAL_STATES)[item.state] }), document.createTextNode(item.note ? " " + item.note : "")]));
   }
-  var toggle = h("button", { class: "plain", type: "button", "aria-expanded": String(open), text: open ? "收起参数" : (pending ? "看完整参数" : "看参数和结果"), onclick: function () {
+  var toggle = h("button", { class: "plain", type: "button", "aria-expanded": String(open), text: open ? "收起" : (pending ? "看完整参数" : item.question ? "看填的和结果" : "看参数和结果"), onclick: function () {
     approvalOpen[item.id] = !open;
     if (!open && !approvalDetails[item.id]) {
       api("GET", "/api/approvals/" + item.id).then(function (detail) { approvalDetails[item.id] = detail; redraw(); }, fail);
     }
     redraw();
   } });
-  var acts = [toggle];
+  // 没填也没结果的，没什么好展开
+  var acts = item.question && item.state !== "approved" && !item.done ? [] : [toggle];
   if (pending) {
     var deny = h("button", { class: "plain", type: "button", text: "拒绝" });
     var approve = h("button", { class: "primary", type: "button", text: "批准" });
@@ -1489,11 +1560,16 @@ function approvalCard(item, redraw) {
     var detail = approvalDetails[item.id];
     if (!detail) parts.push(h("div", { class: "empty", text: "取回来……" }));
     else {
-      parts.push(paramsNode(detail.input));
+      var labels = null;
+      if (item.question) {
+        labels = {};
+        item.question.fields.forEach(function (field) { labels[field.key] = field.label; });
+      }
+      parts.push(paramsNode(detail.input, labels));
       if (detail.result) parts.push(h("div", { class: "param" }, [h("div", { class: "k", text: "做完的结果" }), h("pre", { class: "preview", text: detail.result })]));
     }
   }
-  parts.push(h("div", { class: "acts" }, acts));
+  if (acts.length) parts.push(h("div", { class: "acts" }, acts));
   return h("section", { class: "card apv" + (pending ? " ask" : " settled") }, parts);
 }
 
@@ -1503,10 +1579,10 @@ function renderApprovals() {
   var settled = approvalList.filter(function (item) { return item.state !== "pending"; });
   var nodes = [];
   if (pending.length) {
-    nodes.push(labelRow("等你批准", pending.length + " 件"));
+    nodes.push(labelRow("等你处理", pending.length + " 件"));
     pending.forEach(function (item) { nodes.push(approvalCard(item, renderApprovals)); });
   } else {
-    nodes.push(card([labelRow("等你批准"), h("div", { class: "empty", text: "没有要批准的。config.json 里 files.read、write、edit、bash 写成 ask，yoyo 想动手时就会停在这里等你点头。" })]));
+    nodes.push(card([labelRow("等你处理"), h("div", { class: "empty", text: "没有要批准的。config.json 里 files.read、write、edit、bash 写成 ask，yoyo 想动手时就会停在这里等你点头。" })]));
   }
   if (settled.length) {
     nodes.push(labelRow("最近处理过的", settled.length + " 件"));
@@ -1553,7 +1629,7 @@ function renderTask(task, artifacts) {
   var main = [card([labelRow("目标"), h("div", { class: "text", text: task.goal })])];
   var asking = (task.approvals || []).filter(function (item) { return item.state === "pending"; });
   if (task.state === "waiting" && asking.length) {
-    main.unshift(h("div", { class: "apv-group" }, [labelRow("等你批准", task.askedAt ? when(task.askedAt) : ""), h("div", { class: "side-note", text: "子任务在等这几件事：批准了它接着做，拒绝了它换个办法。" })].concat(asking.map(function (item) { return approvalCard(item, function () { renderTask(task, artifacts); }); }))));
+    main.unshift(h("div", { class: "apv-group" }, [labelRow("等你处理", task.askedAt ? when(task.askedAt) : ""), h("div", { class: "side-note", text: "子任务在等这几件事，你定了它接着做。" })].concat(asking.map(function (item) { return approvalCard(item, function () { renderTask(task, artifacts); }); }))));
   } else if (task.state === "waiting" && task.question) main.unshift(answerCard(task));
   var progressNote = task.progress.total ? task.progress.done + " / " + task.progress.total : "";
   var todoNodes = [labelRow("todo", progressNote)];
@@ -1764,7 +1840,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (document.hidden) return;
     if (current === "chat") loadThread(false).catch(function () {});
     // 开着的子任务有 SSE 接着推，没连上（断了、还没连）才轮询
-    if (current === "task" && !taskStream.alive) views.task.load().catch(function () {});
+    if (current === "task" && !taskStream.alive && !answering()) views.task.load().catch(function () {});
     // 刚加的服务器连没连上、刚放进去的 Skill，自己会出现
     // 正在挑的下拉别给重画掉
     if (current === "abilities" && !document.activeElement.matches("#server-list select")) views.abilities.load().catch(function () {});

@@ -151,6 +151,8 @@ export interface AppOverrides extends Partial<AppServices> {
   readonly cli?: CliRun;
   /** 组装时最多等 MCP 这么久，见 `connectMcp` 的 `waitMs`。常驻进程不等：管理页、桌宠先起来，工具连上了再进来。 */
   readonly mcpWaitMs?: number;
+  /** MCP 服务器中途要主人填东西时问不问，见 `connectMcp` 的 `questions`：只有常驻进程等得到答案。 */
+  readonly mcpQuestions?: boolean;
 }
 
 /** 换配置重建应用时从上一个接过来的：碎碎念的排期（不然一换就马上说一句），管理页的端口和令牌（开着的页面接着能用）。 */
@@ -289,6 +291,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
       current: () => live.get().mcpServers,
       gate: askDeps.gate,
       ...(overrides.mcpWaitMs !== undefined ? { waitMs: overrides.mcpWaitMs } : {}),
+      ...(overrides.mcpQuestions ? { questions: true } : {}),
     });
   }
   // recall 工具绑定在记忆这个执行环境上。只有回复给工具（碎碎念是 tools: false），所以只有回复用得到

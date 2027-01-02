@@ -87,7 +87,8 @@ export async function supervise(config: Config, paths: Paths, options: Supervise
   const logger = options.logger ?? consoleLogger;
   const create =
     options.create ??
-    ((next: Config, at: Paths, overrides: AppOverrides) => createApp(next, at, { ...overrides, mcpWaitMs: 0 }));
+    ((next: Config, at: Paths, overrides: AppOverrides) =>
+      createApp(next, at, { ...overrides, mcpWaitMs: 0, mcpQuestions: true }));
   const run = options.run ?? runDaemon;
   let current = config;
   let previous: Config | null = null;

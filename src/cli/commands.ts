@@ -68,6 +68,7 @@ import {
   approvalRow,
   decideApproval,
 } from '../features/approvals/approvals.ts';
+import { QUESTION_TOOL } from '../features/approvals/questions.ts';
 import { addContact } from '../features/contacts/contacts.ts';
 import type { AgentProfile } from '../features/tasks/agents.ts';
 import { artifactRow, artifactView, removeArtifact } from '../features/tasks/artifacts.ts';
@@ -940,9 +941,28 @@ export function buildDomains(env: CommandEnv): Domain[] {
           summary: '批准：常驻进程照原参数做一次，结果回到 yoyo 那里（先 show 看看要做什么）',
           usage: '<编号>',
           run(_flags, args) {
-            const id = approvalOf(env, args).id;
+            const { id, tool } = approvalOf(env, args);
+            if (tool === QUESTION_TOOL) throw new Error(`#${id} 是要你填的，用 yoyo approval answer ${id} 键=值 …`);
             const item = guard(() => decideApproval(env.repos(), id, 'approved', env.now(), 'cli'));
             env.out(`批准了 #${item.id}「${item.summary}」，常驻进程在跑就会照做`);
+          },
+        },
+        {
+          name: 'answer',
+          summary: '填 MCP 服务器中途要的东西，填完它接着做（要填哪些先 show 看）；不想填用 deny',
+          usage: '<编号> 键=值 …',
+          run(_flags, args) {
+            const { id, tool } = approvalOf(env, args);
+            if (tool !== QUESTION_TOOL) throw new Error(`#${id} 不是要你填的，用 yoyo approval approve ${id}`);
+            const answers = Object.fromEntries(
+              args.slice(1).map((pair) => {
+                const at = pair.indexOf('=');
+                if (at <= 0) throw new Error(`要写成 键=值，不认识「${pair}」`);
+                return [pair.slice(0, at), pair.slice(at + 1)];
+              }),
+            );
+            const item = guard(() => decideApproval(env.repos(), id, 'approved', env.now(), 'cli', answers));
+            env.out(`填好了 #${item.id}「${item.summary}」，常驻进程在跑就会交过去`);
           },
         },
         {

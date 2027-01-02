@@ -742,6 +742,22 @@ describe('commands', () => {
     await assert.rejects(run('task', 'answer', '1', '蓝'), /没有在等回答/);
   });
 
+  test('approval answer：填 MCP 服务器要的，键=值；填得不对说哪里不对，要批准的和要填的不能混着用', async () => {
+    const { run, env } = cli();
+    const repos = env.repos();
+    const schema = { type: 'object', properties: { people: { type: 'integer', title: '人数' } }, required: ['people'] };
+    const input = { ticket: 't', server: 'shop', tool: 'book', message: '几位？', schema };
+    const common = { summary: 'x', task: null };
+    requestApproval(repos, { ...common, tool: 'mcp_question', input }, new Date());
+    requestApproval(repos, { ...common, tool: 'bash', input: {} }, new Date());
+    await assert.rejects(run('approval', 'approve', '1'), /#1 是要你填的，用 yoyo approval answer 1/);
+    await assert.rejects(run('approval', 'answer', '2', 'a=1'), /#2 不是要你填的/);
+    await assert.rejects(run('approval', 'answer', '1', '两位'), /要写成 键=值/);
+    await assert.rejects(run('approval', 'answer', '1'), /「人数」要填/);
+    assert.match((await run('approval', 'answer', '1', '人数=2'))[0] ?? '', /^填好了 #1/);
+    assert.match((await run('approval', 'show', '1')).join('\n'), /填了：\npeople：2/);
+  });
+
   test('approval：list 等批准的在前，show 看完整参数，approve、deny 只能点一次；批准的人是命令行', async () => {
     const { run, env } = cli();
     assert.deepEqual(await run('approval', 'list'), ['还没有批准请求']);

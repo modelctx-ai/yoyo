@@ -273,7 +273,7 @@ export interface ApprovalInput {
 }
 
 /** 能改的字段。 */
-export type ApprovalPatch = Partial<Pick<Approval, 'result' | 'note' | 'announcedAt'>>;
+export type ApprovalPatch = Partial<Pick<Approval, 'input' | 'result' | 'note' | 'announcedAt'>>;
 
 /** 能改的字段。 */
 export type AgentTaskPatch = Partial<

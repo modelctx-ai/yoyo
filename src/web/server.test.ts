@@ -755,6 +755,30 @@ describe('web 管理页', () => {
     });
   });
 
+  test('MCP 服务器要主人填的：列表带要填哪些项，不带编号和答案；填得不对回 400、还等着，填对了才收', async () => {
+    const schema = { type: 'object', properties: { people: { type: 'integer', title: '人数' } }, required: ['people'] };
+    const input = { ticket: 'secret-ticket', server: 'shop', tool: 'book', message: '几位？', schema };
+    const { id } = requestApproval(
+      repos,
+      { tool: 'mcp_question', summary: 'shop 要你补：几位？', input, task: null },
+      new Date(T0),
+    );
+    const list = (await call('GET', '/api/approvals')).data as Record<string, unknown>[];
+    assert.deepEqual(list.find((item) => item['id'] === id)?.['question'], {
+      server: 'shop',
+      tool: 'book',
+      message: '几位？',
+      fields: [{ key: 'people', label: '人数', hint: '', kind: 'number', required: true }],
+    });
+    assert.doesNotMatch(JSON.stringify(list), /secret-ticket/);
+    const wrong = await call('POST', `/api/approvals/${id}/approve`, { answers: { people: '' } });
+    assert.deepEqual([wrong.status, wrong.data], [400, { error: '还没交给 shop：「人数」要填' }]);
+    assert.equal((await call('POST', `/api/approvals/${id}/approve`, { answers: { people: '2' } })).status, 200);
+    assert.equal((await call('POST', `/api/approvals/${id}/approve`, { answers: { people: '3' } })).status, 409);
+    const detail = (await call('GET', `/api/approvals/${id}`)).data as Record<string, unknown>;
+    assert.deepEqual([detail['state'], detail['input']], ['approved', { people: 2 }]);
+  });
+
   test('说一句、听一句交给收件箱，下一拍做', async () => {
     assert.equal((await call('POST', '/api/actions/whisper', {})).status, 200);
     assert.equal((await call('POST', '/api/actions/listen', {})).status, 200);

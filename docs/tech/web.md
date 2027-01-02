@@ -85,9 +85,9 @@ sources:
 | `GET /api/tasks/:id` | 一个子任务的全部，加上 `progress` 和最近 300 步过程（`steps`：收到、说、调用、结果）。等回答的带着 `question`、`askedAt`，答过的带 `answer`、`answeredAt`；带着它要批准的事 `approvals`（概要，同 `GET /api/approvals`）。没有回 404 |
 | `POST /api/tasks/:id/answer` | 回答在等回答的子任务：`{ answer }`，去掉首尾空白，最多 2000 字；回这个子任务的概要（状态回到 `queued`），排队接着做；记 `task-answer`。没给 `answer` 回 400，不在等回答的、回答是空的、没有这个子任务回 409；在等批准的子任务也回 409（不收一句话回答，要批准或拒绝）|
 | `POST /api/tasks/:id/cancel` | 取消（排队、在做、等回答的都行）；已经结束的回 409 |
-| `GET /api/approvals` | 要批准的事：等批准的全列（新的在前），再带最近 40 条批过、拒绝、过期的。每项：编号、工具、摘要、子任务（主线程要的是 `null`）、状态（`pending`、`approved`、`denied`、`expired`）、时间、原因 `note`、做完了没有 `done`；**不带完整参数和结果**（写的内容可以有几 MB），展开时另取 |
-| `GET /api/approvals/:id` | 一条的全部：加上完整参数 `input`（写的内容、改的原文和新文、命令）和做完以后的结果 `result`。没有回 404 |
-| `POST /api/approvals/:id/approve` | 批准：只对等批准的有效，回这条的概要；常驻进程马上照做一次（`onApproved`），结果写回主会话或交给等批准的子任务；记 `approval-approve`（`via: web`）。没有回 404，已经批过、拒绝过、过期了回 409 |
+| `GET /api/approvals` | 要批准的事：等批准的全列（新的在前），再带最近 40 条批过、拒绝、过期的。每项：编号、工具、摘要、子任务（主线程要的是 `null`）、状态（`pending`、`approved`、`denied`、`expired`）、时间、原因 `note`、做完了没有 `done`；**不带完整参数和结果**（写的内容可以有几 MB），展开时另取。MCP 服务器要主人填的带 `question`：哪台、哪个工具、问了什么、要填的项 `fields` |
+| `GET /api/approvals/:id` | 一条的全部：加上完整参数 `input`（写的内容、改的原文和新文、命令）和做完以后的结果 `result`；要主人填的，`input` 是填了什么。没有回 404 |
+| `POST /api/approvals/:id/approve` | 批准：只对等批准的有效，回这条的概要；常驻进程马上照做一次（`onApproved`），结果写回主会话或交给等批准的子任务；记 `approval-approve`（`via: web`）。没有回 404，已经批过、拒绝过、过期了回 409。要主人填的带 `{ answers }`，填得不对回 400、说哪一项不对，那一条还等着 |
 | `POST /api/approvals/:id/deny` | 拒绝：同上，不做；记 `approval-deny` |
 | `GET /api/artifacts?task=` | 交付物，新的在前，带 `view`（`text`、`image`、`file`：工作台直接看还是只给下载）；不给 `task` 列最近的 |
 | `GET /api/artifacts/:id` | 原文，不是 JSON：对的 `content-type`（文本带 `charset=utf-8`），能看的 `inline`、别的 `attachment`，文件名按 RFC 5987 写；带 `content-security-policy: sandbox; default-src 'none'`，就算直接打开也不在本页的源里跑。要令牌，所以页面用 `fetch` 取成 Blob 再预览、下载 |

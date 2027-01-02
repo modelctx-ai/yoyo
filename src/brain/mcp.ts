@@ -1,6 +1,14 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { errorOutput, type JsonValue, type Logger as CtxLogger, type ToolRegistry } from '@modelctx-ai/ctx';
+import {
+  errorOutput,
+  type ExecutionContext,
+  type JsonValue,
+  type Logger as CtxLogger,
+  type ToolCall,
+  type ToolOutput,
+  type ToolRegistry,
+} from '@modelctx-ai/ctx';
 import {
   connectorFor,
   createMcpHub,
@@ -14,9 +22,11 @@ import {
 import type { McpServersConfig, SandboxConfig } from '../app/config.ts';
 import { errorText } from '../app/log.ts';
 import { ApprovalError } from '../features/approvals/approvals.ts';
+import { QUESTION_TOOL } from '../features/approvals/questions.ts';
 import { TaskError } from '../features/tasks/tasks.ts';
 import type { Logger } from '../ports/index.ts';
 import type { Action, ApprovalGate } from './action.ts';
+import { createMcpQuestions, stepText } from './mcp-questions.ts';
 import {
   callSummary,
   gatedDefinition,
@@ -40,6 +50,8 @@ export interface ConnectMcpOptions {
   readonly current?: () => McpServersConfig;
   /** 开关是 `ask` 的工具调了，交给它记批准请求；不给就只拒绝。 */
   readonly gate?: ApprovalGate;
+  /** 服务器中途要主人填东西时，经 `gate` 问主人。答案要交回这个进程里的连接，所以只有常驻进程给；不给就告诉服务器不支持。 */
+  readonly questions?: boolean;
   /** 测试用：断开以后每次重连前等多久，毫秒；缺省 `RECONNECT_DELAYS_MS`。 */
   readonly reconnectDelaysMs?: readonly number[];
   /** 最多等这么久就返回，没连上的在后台接着连，连上了工具自己进注册表。缺省 `CONNECT_WAIT_MS`，0 是不等。 */
@@ -311,13 +323,16 @@ export async function connectMcp(
       },
     });
 
+  const questions = options.questions && options.gate ? createMcpQuestions(options.gate, logger) : null;
   const hub = createMcpHub(valid, {
     clientName: 'yoyo',
     logger: mcpLogger(logger),
     connector,
     timeoutMs: CONNECT_TIMEOUT_MS,
+    ...(questions ? { onInput: (request) => questions.onInput(request) } : {}),
   });
   const current = options.current ?? (() => servers);
+  const execute = (call: ToolCall, context: ExecutionContext): Promise<ToolOutput> => hub.execute(call, context);
 
   /** 一个工具的原名、哪台的、是不是只读。原名和注解是 `@ai-sdk/mcp` 记在 `metadata` 里的。 */
   function toolOf(name: string, server: string, tools = hub.toolSet()): McpToolState {
@@ -384,10 +399,15 @@ export async function connectMcp(
     async execute(call, context) {
       const how = permission(call.name);
       if (how === 'deny') return errorOutput('主人关掉了这个工具，没有做。');
-      if (how !== 'ask') return hub.execute(call, context);
+      const server = ownerOf(call.name);
+      if (server === undefined || (how !== 'ask' && !questions)) return hub.execute(call, context);
+      const tool = toolOf(call.name, server).name;
+      if (how !== 'ask' && questions) {
+        const step = await questions.run({ server, tool }, call, context, execute);
+        return 'output' in step ? step.output : { type: 'text', text: step.text };
+      }
       if (!options.gate) return errorOutput('这个工具要主人批准，这里没法批准，没有做。');
-      const server = ownerOf(call.name)!;
-      const summary = callSummary(server, toolOf(call.name, server).name, call.input);
+      const summary = callSummary(server, tool, call.input);
       try {
         const { session, runId } = context;
         return {
@@ -400,18 +420,22 @@ export async function connectMcp(
       }
     },
     action(name) {
+      if (name === QUESTION_TOOL) return questions?.action;
       const server = Object.keys(valid)
         .filter((key) => name.startsWith(namespaced(key, '')))
         .toSorted((a, b) => b.length - a.length)[0];
       if (server === undefined) return undefined;
+      const original = name.slice(namespaced(server, '').length);
       return {
-        summarize: (raw) => callSummary(server, name.slice(namespaced(server, '').length), raw),
-        async perform(raw, signal) {
+        summarize: (raw) => callSummary(server, original, raw),
+        async perform(raw, signal, session = 'approval') {
           // 批准以后 yoyo 正好重启：等第一次连完再做
           await connected;
           if (permission(name) === 'deny') return '没做成：这个工具后来关掉了';
           const call = { id: `approval-${name}`, name, input: raw as JsonValue };
-          return outputText(await hub.execute(call, { session: 'approval', ...(signal ? { signal } : {}) }));
+          const context = { session, ...(signal ? { signal } : {}) };
+          if (!questions) return outputText(await hub.execute(call, context));
+          return stepText(await questions.run({ server, tool: original }, call, context, execute), server);
         },
       };
     },
