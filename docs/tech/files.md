@@ -66,6 +66,7 @@ yoyo 的主线程和子 agent 内置四个工具，照 Claude Code 和 pi 的 re
 | 工作区：`files.workspace`，缺省 `~/.yoyo/workspace`，启动时建好 | 能 | 能 |
 | 子任务的交付物 `~/.yoyo/artifacts/` | 能 | 不能（交文件用 `task_deliver`） |
 | `files.readable` 里的 | 能 | 不能 |
+| 开着的 [Skill](skills.md) 的目录 | 能 | 不能 |
 | 数据目录 `~/.yoyo`、`config.json`、`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube`、`~/.docker`、`~/.netrc`、`~/.config/gcloud`、`~/Library/Keychains`、`files.denyRead` 里的 | 不能 | 不能 |
 | 别处 | 不能 | 不能 |
 
@@ -76,7 +77,7 @@ yoyo 的主线程和子 agent 内置四个工具，照 Claude Code 和 pi 的 re
 
 # 谁有
 
-* **主线程**：回复、右键对话、工作台聊天这几轮有。**转告子任务结果的那一轮没有**：编排器按 `OWNER_TOOL_NAMES`（`read`、`write`、`edit`、`bash`）去掉这几个，别的工具照给。碎碎念那一轮本来就不给工具。[^orchestrator]
+* **主线程**：回复、右键对话、工作台聊天这几轮有。**转告子任务结果的那一轮没有**：编排器按 `OWNER_TOOL_NAMES`（`read`、`write`、`edit`、`bash`）去掉这几个，改配置的和 `skill` 也去掉，别的工具照给。碎碎念那一轮本来就不给工具。[^orchestrator]
 * **子 agent**：`general` 全部（包括 `bash`）；`research` 有 `read`；`writer` 有 `read`、`write`、`edit`，两个都没有 `bash`。主人自己加的类型在 `tools` 里写名字，写了 `bash` 才有。
 * **交付物**：`task_deliver` 多一个 `path`，把工作区里已有的文件交上来，按 `read` 的规则查，名字缺省用原来的。用 `write` 写好的、用 `bash` 跑脚本生成的（例如画图脚本输出的 `plot.png`）都在工作区里，照样能交。[^container]
 
@@ -92,7 +93,7 @@ yoyo 的主线程和子 agent 内置四个工具，照 Claude Code 和 pi 的 re
 | --- | --- |
 | `filesystem.allowWrite` | 工作区，加一个专用临时目录（`<系统临时目录>/yoyo-bash-<uid>`，0700，命令的 `TMPDIR` 指向它）。别处都写不了 |
 | `filesystem.denyRead` | 和 `read` 读不到的位置是同一份：数据目录、`config.json`、`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube`、`~/.docker`、`~/.netrc`、`~/.config/gcloud`、`~/Library/Keychains`、`files.denyRead`，再加 `sandbox.policy` 里写的 |
-| `filesystem.allowRead` | 工作区缺省在数据目录里，数据目录整个读不到，所以把落在被挡目录里面的工作区、交付物、`files.readable` 放回来（srt 里 `allowRead` 盖过 `denyRead`） |
+| `filesystem.allowRead` | 工作区缺省在数据目录里，数据目录整个读不到，所以把落在被挡目录里面的工作区、交付物、`~/.yoyo/skills`、`files.readable` 放回来（srt 里 `allowRead` 盖过 `denyRead`） |
 | `filesystem.denyWrite` | `sandbox.policy` 里写的，加上数据目录、`config.json`、`policy` 文件里**落在工作区里面**的（工作区设成 `~` 这类大目录时用得上）。包着工作区的不加：`denyWrite` 盖过 `allowWrite`，加了工作区就写不了 |
 | `network.allowedDomains` | `files.bashNetwork`，缺省空，网络全关。`sandbox.policy` 给 MCP 服务器放行的域名不借给 `bash` |
 | `network.deniedDomains` | `sandbox.policy` 里写的 |

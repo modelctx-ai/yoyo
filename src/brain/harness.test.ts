@@ -44,6 +44,21 @@ function rig(inner?: (harness: Harness) => Harness) {
   return { tap, runs: createOrchestrator({ harness: tap.harness }), session: context.session };
 }
 
+test('beforeRun：流式和非流式，每一轮开始之前各调一次', async () => {
+  const context = createContext({
+    store: createMemoryStore(),
+    session: sessionFor('main'),
+    projection: yoyoProjection,
+  });
+  let count = 0;
+  const harness = createYoyoHarness(context, { beforeRun: () => void (count += 1) });
+  const request = { session: context.session, agent: { model: talkingModel(['好']) }, input: '在吗', record: false };
+  assert.equal((await harness.run(request)).text, '好');
+  assert.equal(count, 1);
+  for await (const event of harness.stream!(request)) assert.ok(event);
+  assert.equal(count, 2);
+});
+
 describe('tapDeltas', () => {
   test('登记过的那一轮改走流式：增量按顺序交给登记的函数，结果和不登记时一样', async () => {
     const { tap, runs, session } = rig();

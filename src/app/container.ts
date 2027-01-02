@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 
 import {
@@ -49,6 +50,7 @@ import type { ActionTable } from '../brain/action.ts';
 import { createApprovalGate } from '../brain/approvals.ts';
 import { addBashTool, prepareBash } from '../brain/bash.ts';
 import { addFileTools, createFileAccess } from '../brain/files.ts';
+import { createYoyoSkills } from '../brain/skills.ts';
 import { addTaskWorkerTools, createYoyoTools, type CliRun } from '../brain/tools.ts';
 import type { FactSources } from '../brain/agents.ts';
 import type {
@@ -239,11 +241,26 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
 
   // agent 的 yoyo 工具：另起进程跑命令行，只开 agent 那部分
   const cli = overrides.cli ?? createCliRunner(paths);
+  // Skill：名字和说明进模型的上下文，全文按需读；目录先建好，主人看得到往哪放，沙箱也放行得了
+  const skills =
+    config.llm.tools && config.skills.enabled && !overrides.tools
+      ? createYoyoSkills({ config: () => live.get().skills, paths, logger })
+      : null;
+  if (skills) mkdirSync(paths.skillsDir, { recursive: true, mode: 0o700 });
   // 读写文件：工作区能读能写，别处按 files.readable、files.denyRead
-  const fileAccess = config.llm.tools ? createFileAccess({ config: config.files, paths }) : null;
+  const fileAccess = config.llm.tools
+    ? createFileAccess({ config: config.files, paths, ...(skills ? { extra: () => skills.directories() } : {}) })
+    : null;
   // 跑命令：沙箱程序找得到才有 bash，找不到记一行，不退回不加沙箱的跑法
   const { sandbox: bash, problem: bashProblem } = fileAccess
-    ? prepareBash({ files: config.files, sandbox: config.sandbox, paths, access: fileAccess, logger })
+    ? prepareBash({
+        files: config.files,
+        sandbox: config.sandbox,
+        paths,
+        access: fileAccess,
+        readable: skills?.dirs ?? [],
+        logger,
+      })
     : { sandbox: null, problem: null };
   // 开关是 ask 的工具：模型调了只记一条批准请求，批准以后常驻进程照这张表做
   const actions: ActionTable = new Map();
@@ -251,7 +268,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
   let mcp: McpHub | null = null;
   let tools = overrides.tools;
   if (!tools && config.llm.tools) {
-    const local = createYoyoTools({ repos, search, cli, tasks: config.tasks.enabled, agents });
+    const local = createYoyoTools({ repos, search, cli, tasks: config.tasks.enabled, agents, skills: skills !== null });
     if (fileAccess) addFileTools(local, { access: fileAccess, repos, allow: config.files, ...askDeps });
     if (fileAccess && bash) {
       addBashTool(local, { access: fileAccess, repos, sandbox: bash, config: config.files, ...askDeps });
@@ -273,8 +290,11 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
   // recall 工具绑定在记忆这个执行环境上。只有回复给工具（碎碎念是 tools: false），所以只有回复用得到
   const recaller = tools && config.llm.tools && memory ? memory.memory : null;
   if (tools && recaller) for (const definition of await recaller.tools()) tools.add(definition);
-  // 非本地工具的执行环境：MCP hub 和记忆，上下文和 harness 分发工具时都要用
-  const executors = [...(mcp ? [mcp] : []), ...(recaller ? [recaller] : [])];
+  // 非本地工具的执行环境：MCP hub、记忆和 Skill，上下文和 harness 分发工具时都要用
+  const executors = [...(mcp ? [mcp] : []), ...(recaller ? [recaller] : []), ...(skills ? [skills.skills] : [])];
+  if (tools && skills) skills.skills.registerInto(tools);
+  /** 每一轮之前重新扫一遍 Skill：放进来的、改了的、关掉的这一轮就算数。 */
+  const beforeRun = skills ? { beforeRun: () => skills.refresh() } : {};
 
   const base: ContextSource[] = [
     taskSource({ host, repos }),
@@ -307,7 +327,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
   }
 
   const harness = use('harness', () =>
-    createYoyoHarness(context, { logger, ...(executors.length > 0 ? { executors } : {}) }),
+    createYoyoHarness(context, { logger, ...beforeRun, ...(executors.length > 0 ? { executors } : {}) }),
   );
   // 语音的后处理：只有会合成语音、又配了模型才有。自己一条队，不和主线程的运行互相等
   const enhancer = use('enhancer', () =>
@@ -399,6 +419,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     for (const definition of tools?.list() ?? []) {
       if (shared.has(definition.executor)) worker.add(definition, { replace: true });
     }
+    skills?.skills.registerInto(worker);
     const taskContext = createTaskContext(context, {
       sources,
       tools: worker,
@@ -406,7 +427,11 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
       model,
       logger,
     });
-    const taskHarness = createYoyoHarness(taskContext, { logger, ...(executors.length > 0 ? { executors } : {}) });
+    const taskHarness = createYoyoHarness(taskContext, {
+      logger,
+      ...beforeRun,
+      ...(executors.length > 0 ? { executors } : {}),
+    });
     tasks = createTaskRunner({
       repos,
       logger,
@@ -420,7 +445,11 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
       answerTimeoutMs: config.tasks.answerTimeout * 3_600_000,
       maxTokens: config.tasks.maxTokens,
       agents,
-      toolNames: () => worker.list().map((definition) => definition.name),
+      toolNames: () => {
+        // 挑工具在这一轮开始之前：第一个 Skill 刚放进来时，工具这时才有
+        skills?.refresh();
+        return worker.list().map((definition) => definition.name);
+      },
       // 类型写了 model：服务商、地址和密钥照 llm，只换模型名
       modelFor: (id) => createLanguageModel({ ...config.llm, model: id }),
       ...(factSources ? { sources: factSources.reply } : {}),

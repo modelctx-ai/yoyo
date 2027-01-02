@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'vite-plus/test';
@@ -49,9 +49,11 @@ function cli(
     readonly app?: string;
     /** 当成包在这里（里面有 `lib/swap.sh`）。 */
     readonly root?: string;
+    /** 接着用这个数据目录，当成另起一个进程。 */
+    readonly home?: string;
   } = {},
 ): Cli {
-  const home = mkdtempSync(join(tmpdir(), 'yoyo-'));
+  const home = options.home ?? mkdtempSync(join(tmpdir(), 'yoyo-'));
   const paths: Paths = {
     ...resolvePaths({
       YOYO_HOME: home,
@@ -95,6 +97,50 @@ function quietServices(calls: string[]): AppOverrides {
 }
 
 describe('commands', () => {
+  test('skill：列出找到的和写错的，看全文，单独关掉再打开；yoyo 自己只能看', async () => {
+    const first = cli({ config: { ...CONSOLE_CONFIG, skills: { dirs: [] } } });
+    const home = first.paths.dataDir;
+    const again = (...argv: string[]) => cli({ home }).run(...argv);
+    assert.deepEqual(await first.run('skill', 'list'), [
+      `还没有 Skill，放到 ${join(home, 'skills', '<名字>', 'SKILL.md')}`,
+      '注意：llm.tools 关着，yoyo 现在用不了 Skill',
+    ]);
+
+    const directory = join(realpathSync(home), 'skills', 'weekly');
+    mkdirSync(join(home, 'skills', 'weekly'), { recursive: true });
+    writeFileSync(
+      join(home, 'skills', 'weekly', 'SKILL.md'),
+      '---\nname: weekly\ndescription: 写周报时用\nallowed-tools: bash\n---\n\n先列项目。\n',
+    );
+    mkdirSync(join(home, 'skills', 'broken'));
+    writeFileSync(join(home, 'skills', 'broken', 'SKILL.md'), '没有 frontmatter');
+    assert.deepEqual((await again('skill', 'list')).slice(0, 2), [
+      `weekly\t开着\t${directory}\t写周报时用`,
+      `注意：${join(home, 'skills', 'broken', 'SKILL.md')}：用不了，跳过：开头要有 --- 包着的 frontmatter`,
+    ]);
+    assert.deepEqual(await again('skill', 'show', 'weekly'), [
+      'weekly（开着）',
+      '写周报时用',
+      directory,
+      '作者写的 allowed-tools（只供参考）：bash',
+      '',
+      '先列项目。',
+    ]);
+
+    assert.deepEqual(await again('skill', 'off', 'weekly'), ['关掉了 weekly，别的照常']);
+    assert.deepEqual(await again('skill', 'off', 'weekly'), ['weekly 本来就关着']);
+    assert.match((await again('skill', 'list'))[0]!, /^weekly\t关着\t/);
+    assert.deepEqual(await again('skill', 'on', 'weekly'), ['打开了 weekly']);
+    assert.deepEqual(await again('skill', 'on', 'weekly'), ['weekly 本来就没关']);
+    await assert.rejects(again('skill', 'off', 'nope'), /没有「nope」这个 Skill/);
+
+    const visible = agentDomains(buildDomains(first.env)).find((domain) => domain.name === 'skill');
+    assert.deepEqual(
+      visible?.verbs.map((verb) => verb.name),
+      ['list', 'show'],
+    );
+  });
+
   test('sandbox check：沙箱程序找不到、主人关了 bash，都直说跑不了', async () => {
     const missing = cli({ config: { ...CONSOLE_CONFIG, sandbox: { command: '/nope/srt' } } });
     await assert.rejects(missing.run('sandbox', 'check'), /跑不了命令：沙箱程序 \/nope\/srt 找不到/);
@@ -841,6 +887,7 @@ describe('commands', () => {
         'task list,show,log,agents',
         'approval list,show',
         'artifact list,show',
+        'skill list,show',
         'search all',
         'log tail',
       ],

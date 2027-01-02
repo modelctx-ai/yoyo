@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: 配置
-description: config.json 的每个选项、缺省值，以及写错时怎么办；MCP 服务器和它们的沙箱。
+description: config.json 的每个选项、缺省值，以及写错时怎么办；Skill、MCP 服务器和它们的沙箱。
 resource: src/app/config.ts
 tags: [product, config]
 status: stable
@@ -46,6 +46,7 @@ status: stable
 | `tasks.concurrency` | `2`                          | 子任务同时做几件，1 到 8，多的排队；写错按 2             |
 | `files.read`、`files.write`、`files.edit` | `allow` | yoyo 能读、写、改文件（只在工作区里写）：`allow` 直接做，`ask` 每次先在工作台里问你，`deny` 不给；见[每次先问你](#每次先问你) |
 | `files.bash` | `allow` | yoyo 能在沙箱里跑命令：`allow`、`ask`、`deny` 同上；沙箱程序（srt）安装包里带着，从源码运行要自己装，没有就跑不了，见[让 yoyo 跑命令](#让-yoyo-跑命令) |
+| `skills.enabled` | `true` | 用你放进来的 Skill，只在 `llm.tools` 打开时有；单独关一个用 `yoyo skill off <名字>`，见[放 Skill](#放-skill) |
 | `settings.agent` | `allow` | yoyo 能不能按你说的改自己的几项配置：`allow` 直接改，`ask` 每次先在工作台里问你，`deny` 不能改；见[让 yoyo 改自己的配置](#让-yoyo-改自己的配置) |
 
 关掉的只是自动的那一下：`weather.enabled` 关了，回复时打开工具的模型照样能查天气；`memes.enabled` 关了，`yoyo meme refresh` 照样能找。
@@ -105,6 +106,8 @@ status: stable
 | `files.readable`、`files.denyRead` | `[]`、`[]` | 另外能读（不能写）的目录或文件；另外读不到的，盖过 `readable`。配置、yoyo 自己的数据和 `~/.ssh` 这些一律读不到 |
 | `files.read`、`files.write`、`files.edit` | `allow`、`allow`、`allow` | 三个工具各自怎么给：`allow` 直接做，`ask` 给但每次动手前要你在工作台里批准，`deny` 不给；写错按 `allow`。只在 `llm.tools` 打开时有；转告子任务结果那一轮不给（`allow`、`ask` 都一样） |
 | `files.bash` | `allow` | 跑命令的 `bash` 怎么给，三个值同上，写错按 `allow`。一律经沙箱程序跑，沙箱程序找不到就没有；规则同上，见[让 yoyo 跑命令](#让-yoyo-跑命令) |
+| `skills.dirs` | `["~/.agents/skills"]` | 除了 `~/.yoyo/skills`，还从哪些目录里找 Skill；`[]` 就只看 `~/.yoyo/skills` |
+| `skills.disabled` | `[]` | 单独关掉的 Skill，写名字 |
 | `files.askTimeout` | `24` | 开关是 `ask` 的工具，等你批准等多少小时没批就按拒绝算，`0` 是一直等；写错按 24 |
 | `settings.agent` | `allow` | yoyo 改自己配置的三个工具怎么给：`allow`、`ask`、`deny` 和 `files.read` 一样，写错按 `allow`。只在 `llm.tools` 打开时有；转告子任务结果那一轮不给改 |
 | `files.bashNetwork` | `[]` | 命令能连的域名，例如 `["pypi.org", "files.pythonhosted.org"]`；不写就是网络全关 |
@@ -124,6 +127,39 @@ yoyo.app、`yoyo start`、`yoyo pet` 和从源码运行时 `pnpm pet` 开的桌�
 | `reload`       | 重载配置                                                                         |
 
 「显示位置」「动作」「更多」藏不掉，别的程序加的菜单项还在「更多」里。自己另外开的桌宠不认这些设置，菜单和原来一样，yoyo 的两项在「更多」里。
+
+# 放 Skill
+
+Skill 是一个带 `SKILL.md` 的目录，写着一类事该怎么做，写法是通用的 [Agent Skills](https://agentskills.io)，给 Claude Code 这些写的也能用。打开 `llm.tools`，把整个目录放进 `~/.yoyo/skills`，不用重启，你下一次说话 yoyo 就认得：
+
+```text
+~/.yoyo/skills/weekly-report/
+├── SKILL.md
+└── scripts/collect.sh
+```
+
+```markdown
+---
+name: weekly-report
+description: 整理周报。主人要写周报、总结这一周时用。
+---
+1. 用 bash 跑 `scripts/collect.sh`，得到这周改过的文件。
+2. 按项目分段，每段三行以内。
+```
+
+* yoyo 平时只看得到每个 Skill 的名字和 `description`，照它判断什么时候用，用到才读全文。所以 `description` 要写清楚做什么、什么时候用。
+* 脚本和你让 yoyo 跑的命令一样：只在沙箱里跑，网络缺省全关，写不出工作区。
+* Skill 给不了自己权限：它写的 `allowed-tools` 只供参考，`files.*` 里的 `ask`、`deny` 照旧。
+* Skill 的目录 yoyo 只能读，改不了。
+* 它的内容就是给 yoyo 的指令，只放你信得过的。
+
+`~/.agents/skills` 里的（别的工具装的）也会用，换地方改 `skills.dirs`；同名的以 `~/.yoyo/skills` 里的为准。
+
+```sh
+yoyo skill list                 # 找到了哪些、开着没有，写错用不了的也说为什么
+yoyo skill show weekly-report   # 看全文
+yoyo skill off weekly-report    # 单独关掉，on 再打开，马上生效
+```
 
 # 接 MCP 服务器
 
@@ -312,8 +348,8 @@ sandbox:
 | --- | --- | --- |
 | `intervalSec`、`pace.options` | 马上生效 | 能 |
 | `speech.autoplay`、`speech.background`、`sfx.enabled`、`weather.enabled`、`memes.enabled`、`listen.enabled`、`tasks.notify` | 马上生效 | 能 |
-| `pace.minConfidence`、`pace.recent`、`speech.tone`、`app.launchAtLogin` | 马上生效 | 不能 |
-| `clipboard.enabled`、`hotkey.enabled`、`llm.tools`、`memory.enabled`、`sandbox.enabled` | 重新组装 | 不能 |
+| `pace.minConfidence`、`pace.recent`、`speech.tone`、`app.launchAtLogin`、`skills.disabled` | 马上生效 | 不能 |
+| `clipboard.enabled`、`hotkey.enabled`、`llm.tools`、`memory.enabled`、`skills.enabled`、`sandbox.enabled` | 重新组装 | 不能 |
 | `llm.provider`、`llm.baseUrl`、`llm.model`、`llm.apiKey`、`speech.model`、`speech.referenceId`、`speech.apiKey` | 重新组装 | 不能 |
 
 不在表里的项照样能在 `config.json` 或工作台的整份配置里改，改了按重新组装算。

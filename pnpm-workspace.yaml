@@ -23,6 +23,7 @@ overrides:
   '@modelctx-ai/ctx-memory': link:../ctx/packages/memory
   '@modelctx-ai/ctx-models': link:../ctx/packages/models
   '@modelctx-ai/ctx-protocol': link:../ctx/packages/protocol
+  '@modelctx-ai/ctx-skills': link:../ctx/packages/skills
   '@modelctx-ai/ctx-sqlite': link:../ctx/packages/sqlite
 
 # 桌宠用 npm 上上游发的 dsh-pet，不用 fork、不改它的仓库；版本钉死，升级时连补丁一起换。

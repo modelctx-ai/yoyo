@@ -1,6 +1,6 @@
 {
   "name": "yoyo",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "个人桌宠导演。用 dsh-pet 的官方接口表演，台词、语气、语音和天气都在这里；上下文交给 ctx。",
@@ -32,6 +32,7 @@
     "@modelctx-ai/ctx-memory": "^0.3.0",
     "@modelctx-ai/ctx-models": "^0.3.0",
     "@modelctx-ai/ctx-protocol": "^0.3.0",
+    "@modelctx-ai/ctx-skills": "^0.3.0",
     "@modelctx-ai/ctx-sqlite": "^0.3.0",
     "@yoyo/dsh-pet": "workspace:*",
     "dsh-pet": "0.3.8",

@@ -28,6 +28,8 @@ export interface Paths {
   readonly appPidFile: string;
   /** 主人自己加的子 agent 类型，一个 `.md` 一种。 */
   readonly agentsDir: string;
+  /** 主人放 Skill 的地方，一个带 `SKILL.md` 的目录一个。 */
+  readonly skillsDir: string;
   /** 读写文件的工具缺省的工作区。 */
   readonly workspaceDir: string;
   /** 子任务交的文件，`<编号>/<文件名>`。 */
@@ -57,6 +59,7 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
     appBundle: env['YOYO_APP'] || null,
     appPidFile: join(dataDir, 'app.pid'),
     agentsDir: join(dataDir, 'agents'),
+    skillsDir: join(dataDir, 'skills'),
     artifactsDir: join(dataDir, 'artifacts'),
     workspaceDir: join(dataDir, 'workspace'),
     cliEntry: env['YOYO_CLI'] || join(root, 'src', 'cli', 'main.ts'),

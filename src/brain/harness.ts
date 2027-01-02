@@ -1,4 +1,11 @@
-import { createHarness, type Context, type Executor, type Harness, type RunResult } from '@modelctx-ai/ctx';
+import {
+  createHarness,
+  type Context,
+  type Executor,
+  type Harness,
+  type RunRequest,
+  type RunResult,
+} from '@modelctx-ai/ctx';
 
 import type { Logger } from '../ports/index.ts';
 
@@ -6,6 +13,8 @@ export interface YoyoHarnessOptions {
   /** 注册表里非本地工具绑定的执行环境，例如 MCP hub。注册表自带的函数执行环境不用另给。 */
   readonly executors?: readonly Executor[];
   readonly logger?: Logger;
+  /** 每一轮开始之前调一次，例如重新扫一遍 Skill。 */
+  readonly beforeRun?: () => void;
 }
 
 /**
@@ -13,7 +22,7 @@ export interface YoyoHarnessOptions {
  * 事实怎么收、放哪由 agent 的 `context` 定（碎碎念放进最后一条临时消息，回复接在指令后面）。
  */
 export function createYoyoHarness(context: Context, options: YoyoHarnessOptions = {}): Harness {
-  return createHarness({
+  const harness = createHarness({
     store: context.store,
     context: context.builder,
     ...(context.tools ? { tools: context.tools } : {}),
@@ -21,6 +30,23 @@ export function createYoyoHarness(context: Context, options: YoyoHarnessOptions 
     ...(options.logger ? { logger: options.logger } : {}),
     source: 'yoyo',
   });
+  const { beforeRun } = options;
+  if (!beforeRun) return harness;
+  return {
+    ...harness,
+    run(request) {
+      beforeRun();
+      return harness.run(request);
+    },
+    ...(harness.stream
+      ? {
+          stream(request: RunRequest) {
+            beforeRun();
+            return harness.stream(request);
+          },
+        }
+      : {}),
+  };
 }
 
 /** 一轮的文字增量：模型每吐一小段就交一次。 */

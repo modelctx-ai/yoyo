@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
 import {
@@ -11,6 +12,7 @@ import {
   type Procedure,
 } from '@modelctx-ai/ctx';
 import { MEMORY_DEFAULTS } from '@modelctx-ai/ctx-memory';
+import { parseSkill, type Skill } from '@modelctx-ai/ctx-skills';
 
 import { assertDirectorReady, llmReady, loadConfig, parseConfig, type Config } from '../app/config.ts';
 import {
@@ -56,6 +58,7 @@ import {
 import { createLanguageModel } from '../brain/model.ts';
 import { createFileAccess } from '../brain/files.ts';
 import { checkSandbox } from '../brain/sandbox-check.ts';
+import { createYoyoSkills, problemText, skillState, type YoyoSkills } from '../brain/skills.ts';
 import { addSchedule, pauseSchedule, resumeSchedule, updateSchedule } from '../features/alarms/schedule.ts';
 import {
   ApprovalError,
@@ -165,6 +168,26 @@ const STEP_LABELS: Readonly<Record<TaskStep['kind'], string>> = {
   call: '调用',
   result: '结果',
 };
+
+function yoyoSkills(env: CommandEnv): YoyoSkills {
+  return createYoyoSkills({ config: () => env.settings().skills, paths: env.paths });
+}
+
+function skillOf(env: CommandEnv, name: string | undefined): Skill {
+  if (name === undefined) throw new Error('要给 Skill 的名字，yoyo skill list 看有哪些');
+  const skill = yoyoSkills(env)
+    .skills.scan()
+    .skills.find((item) => item.name === name);
+  if (!skill) throw new Error(`没有「${name}」这个 Skill，yoyo skill list 看有哪些`);
+  return skill;
+}
+
+function setDisabledSkills(env: CommandEnv, disabled: readonly string[]): void {
+  settingsAccess(env.paths.configFile, env.repos().activity).edit(
+    [{ path: 'skills.disabled', value: disabled }],
+    'cli',
+  );
+}
 
 function agentProfiles(env: CommandEnv): AgentProfile[] {
   return loadAgentProfiles(env.paths.agentsDir, env.logger);
@@ -1080,6 +1103,77 @@ export function buildDomains(env: CommandEnv): Domain[] {
           summary: '撤销最近一次逐项修改（工作台、命令行、yoyo 改的都算）',
           run() {
             env.out(editedLine(settingsAccess(env.paths.configFile, env.repos().activity).undo('cli')));
+          },
+        },
+      ],
+    },
+    {
+      name: 'skill',
+      aliases: ['skills'],
+      summary: 'yoyo 会用的 Skill（带 SKILL.md 的目录）',
+      detail:
+        '把 Skill 的目录放进 ~/.yoyo/skills（或 config.json 的 skills.dirs 里的目录），下一轮就认得，不用重启。' +
+        'off 单独关掉一个，改的是 config.json 的 skills.disabled。写法见 https://agentskills.io。',
+      verbs: [
+        {
+          name: 'list',
+          summary: '列出找到的 Skill，写错用不了的也说',
+          agent: true,
+          run() {
+            const config = env.settings();
+            const { skills, problems } = yoyoSkills(env).skills.scan();
+            for (const skill of skills) {
+              env.out(`${skill.name}\t${skillState(skill)}\t${skill.directory}\t${skill.description}`);
+            }
+            if (skills.length === 0) env.out(`还没有 Skill，放到 ${join(env.paths.skillsDir, '<名字>', 'SKILL.md')}`);
+            for (const problem of problems) env.out(`注意：${problem.path}：${problemText(problem)}`);
+            if (!config.llm.tools) env.out('注意：llm.tools 关着，yoyo 现在用不了 Skill');
+            else if (!config.skills.enabled) env.out('注意：skills.enabled 关着，yoyo 现在用不了 Skill');
+          },
+        },
+        {
+          name: 'show',
+          summary: '看一个 Skill 的说明全文',
+          usage: '<名字>',
+          agent: true,
+          run(_flags, args) {
+            const skill = skillOf(env, args[0]);
+            env.out(`${skill.name}（${skillState(skill)}）`);
+            env.out(skill.description);
+            env.out(skill.directory);
+            if (skill.compatibility) env.out(`环境要求：${skill.compatibility}`);
+            if (skill.allowedTools) env.out(`作者写的 allowed-tools（只供参考）：${skill.allowedTools.join(' ')}`);
+            env.out('');
+            env.out(parseSkill(readFileSync(skill.path, 'utf8'), basename(skill.directory)).instructions);
+          },
+        },
+        {
+          name: 'on',
+          summary: '打开一个关掉的 Skill',
+          usage: '<名字>',
+          run(_flags, args) {
+            const [name] = args;
+            const { disabled } = env.settings().skills;
+            // 关掉以后删了的也能从清单里拿掉
+            if (name === undefined || !disabled.includes(name)) {
+              return env.out(`${skillOf(env, name).name} 本来就没关`);
+            }
+            setDisabledSkills(
+              env,
+              disabled.filter((item) => item !== name),
+            );
+            env.out(`打开了 ${name}`);
+          },
+        },
+        {
+          name: 'off',
+          summary: '关掉一个 Skill，别的照常',
+          usage: '<名字>',
+          run(_flags, args) {
+            const { name, enabled } = skillOf(env, args[0]);
+            if (!enabled) return env.out(`${name} 本来就关着`);
+            setDisabledSkills(env, [...env.settings().skills.disabled, name]);
+            env.out(`关掉了 ${name}，别的照常`);
           },
         },
       ],

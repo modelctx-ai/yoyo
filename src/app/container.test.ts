@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { describe, onTestFinished, test, vi } from 'vite-plus/test';
 
+import type { LocalToolRegistry } from '@modelctx-ai/ctx';
 import { MockLanguageModelV4 } from 'ai/test';
 
 import { silentSfx, silentSynthesizer } from '../adapters/voice/silent.ts';
@@ -25,7 +26,7 @@ function tempPaths(): Paths {
 const LLM = { baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'llm-key', model: 'mock-model' };
 
 function withTools(files: object, sandbox: object) {
-  return parseConfig({ stage: 'console', llm: { ...LLM, tools: true }, files, sandbox });
+  return parseConfig({ stage: 'console', llm: { ...LLM, tools: true }, files, sandbox, skills: { dirs: [] } });
 }
 
 function memoryTables(app: { readonly db: DatabaseSync }): string[] {
@@ -284,6 +285,52 @@ describe('container', () => {
       false,
       '不给就不找也不记',
     );
+    await off.close();
+  });
+
+  test('skill 工具：放进来的下一轮就有，目录读得到写不了，单独关掉就没有；skills.enabled 关着整个没有', async () => {
+    const paths = tempPaths();
+    const raw = { stage: 'console', llm: { ...LLM, tools: true }, files: { bash: 'deny' }, skills: { dirs: [] } };
+    const logger = memoryLogger();
+    const model = mockText('好');
+    const app = await createApp(parseConfig(raw), paths, { logger, model });
+    assert.equal(existsSync(paths.skillsDir), true, '目录建好了');
+    assert.equal(app.tools?.has('skill'), false, '一个都没有就没有这个工具');
+
+    const add = (name: string, text: string): void => {
+      mkdirSync(join(paths.skillsDir, name));
+      writeFileSync(join(paths.skillsDir, name, 'SKILL.md'), text);
+    };
+    add('weekly', '---\nname: weekly\ndescription: 写周报时用\n---\n\n先列项目。\n');
+    add('broken', '没有 frontmatter');
+    writeFileSync(join(paths.skillsDir, 'weekly', 'template.md'), '模板');
+    await app.orchestrator.chat('帮我写周报');
+    const offered = model.doGenerateCalls.at(-1)!.tools ?? [];
+    const skill = offered.find((item) => item.name === 'skill');
+    assert.match(skill?.type === 'function' ? (skill.description ?? '') : '', /- weekly：写周报时用/);
+    assert.match(JSON.stringify(offered.find((item) => item.name === 'task_create')), /照某个 skill 做/);
+    assert.deepEqual(
+      logger.lines.filter((line) => line.startsWith('Skill ')),
+      [`Skill ${join(paths.skillsDir, 'broken', 'SKILL.md')}：用不了，跳过：开头要有 --- 包着的 frontmatter`],
+    );
+
+    const call = async (name: string, input: unknown): Promise<string> => {
+      const picked = (app.tools as LocalToolRegistry).toolSet([name])[name]!;
+      return JSON.stringify(await picked.execute!(input, { toolCallId: 'c', messages: [], context: {} }));
+    };
+    const template = join(realpathSync(paths.skillsDir), 'weekly', 'template.md');
+    assert.match(await call('read', { path: template }), /模板/);
+    assert.match(await call('write', { path: template, content: '改' }), /不给读写|只能写在工作区里/);
+    assert.match(await call('read', { path: join(paths.skillsDir, 'broken', 'SKILL.md') }), /不给读写/);
+
+    app.reconfigure(parseConfig({ ...raw, skills: { dirs: [], disabled: ['weekly'] } }));
+    await app.orchestrator.chat('再来');
+    assert.equal(app.tools?.has('skill'), false, '就地关掉');
+    assert.match(await call('read', { path: template }), /不给读写/);
+    await app.close();
+
+    const off = await createApp(parseConfig({ ...raw, skills: { enabled: false } }), tempPaths(), { logger });
+    assert.equal(existsSync(off.paths.skillsDir), false);
     await off.close();
   });
 
