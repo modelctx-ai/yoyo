@@ -1,0 +1,9 @@
+{
+  "name": "@yoyo/srt-release",
+  "version": "0.0.0",
+  "private": true,
+  "description": "安装包里的沙箱程序：只用来让 srt.sh 按 yoyo 的锁文件 `pnpm deploy` 出一份平铺的 sandbox-runtime。版本钉死；升级以后让 Sandbox 流水线在两种 Mac 上重新验一遍。",
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.84"
+  }
+}

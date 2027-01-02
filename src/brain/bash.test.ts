@@ -53,7 +53,7 @@ function rig(
   const access = createFileAccess({ config: config.files, paths, home });
   const logger = memoryLogger();
   const repos = memoryRepos();
-  const prepared = prepareBash({
+  const { sandbox: prepared, problem } = prepareBash({
     files: config.files,
     sandbox: config.sandbox,
     paths,
@@ -73,7 +73,7 @@ function rig(
           .split('\n')
           .map((line) => JSON.parse(line) as Call)
       : [];
-  return { home, paths, access, logger, repos, registry, prepared, calls, workspace: access.workspace };
+  return { home, paths, access, logger, repos, registry, prepared, problem, calls, workspace: access.workspace };
 }
 
 async function run(tools: LocalToolRegistry, input: unknown): Promise<string> {
@@ -273,12 +273,14 @@ describe('prepareBash：沙箱设置和有没有这个工具', () => {
   test('没装沙箱程序就没有 bash，记一行为什么；files.bash 是 deny 时不找也不记', () => {
     const none = rig({}, {}, false);
     assert.equal(none.prepared, null);
+    assert.equal(none.problem, '沙箱程序 srt 找不到');
     assert.deepEqual(none.registry.list(), []);
     assert.deepEqual(none.logger.lines, [
       '没有 bash 工具：沙箱程序 srt 找不到（命令一律经沙箱跑，不退回不加沙箱的跑法）',
     ]);
     const denied = rig({ bash: 'deny' });
     assert.equal(denied.prepared, null);
+    assert.equal(denied.problem, null, '主人自己关的，不算问题');
     assert.deepEqual(denied.logger.lines, []);
     assert.equal(existsSync(join(denied.paths.dataDir, 'sandbox')), false, '没写设置文件');
   });

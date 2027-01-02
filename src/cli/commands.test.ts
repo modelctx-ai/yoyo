@@ -95,6 +95,13 @@ function quietServices(calls: string[]): AppOverrides {
 }
 
 describe('commands', () => {
+  test('sandbox check：沙箱程序找不到、主人关了 bash，都直说跑不了', async () => {
+    const missing = cli({ config: { ...CONSOLE_CONFIG, sandbox: { command: '/nope/srt' } } });
+    await assert.rejects(missing.run('sandbox', 'check'), /跑不了命令：沙箱程序 \/nope\/srt 找不到/);
+    const off = cli({ config: { ...CONSOLE_CONFIG, files: { bash: 'deny' } } });
+    await assert.rejects(off.run('sandbox', 'check'), /files\.bash 是 deny/);
+  });
+
   test('日程：加一条再列出来，格式和以前一样；没有 config.json 也能用', async () => {
     const { run } = cli();
     assert.deepEqual(await run('alarm', 'list'), ['还没有日程']);

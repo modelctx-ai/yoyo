@@ -41,6 +41,7 @@ import {
   UPDATE_REPO,
   type UpdateSystem,
 } from '../app/update.ts';
+import { prepareBash } from '../brain/bash.ts';
 import { createYoyoContext, taskSession, taskSteps, type TaskStep } from '../brain/context.ts';
 import {
   allFacts,
@@ -53,6 +54,8 @@ import {
   ungated,
 } from '../brain/memory.ts';
 import { createLanguageModel } from '../brain/model.ts';
+import { createFileAccess } from '../brain/files.ts';
+import { checkSandbox } from '../brain/sandbox-check.ts';
 import { addSchedule, pauseSchedule, resumeSchedule, updateSchedule } from '../features/alarms/schedule.ts';
 import {
   ApprovalError,
@@ -1103,6 +1106,42 @@ export function buildDomains(env: CommandEnv): Domain[] {
             );
             env.out(want === 'on' ? '登录时会自动打开 yoyo' : '登录时不再自动打开 yoyo');
             if (!env.paths.appBundle) env.out('注意：现在不是从 yoyo.app 跑的，这一项只在 yoyo.app 里管用');
+          },
+        },
+      ],
+    },
+    {
+      name: 'sandbox',
+      summary: '跑命令的沙箱管不管用',
+      detail:
+        '照 yoyo 跑命令时的同一套沙箱真的试几条：工作区写得进，别处写不进，密钥和 yoyo 的数据读不到，没放行的网络连不上，超时停得掉。一项没过就以退出码 1 结束。',
+      verbs: [
+        {
+          name: 'check',
+          summary: '真的跑几条命令，看拦不拦得住',
+          async run() {
+            const config = env.settings();
+            if (config.files.bash === 'deny') throw new Error('config.json 的 files.bash 是 deny，yoyo 不跑命令');
+            const access = createFileAccess({ config: config.files, paths: env.paths });
+            const { sandbox, problem } = prepareBash({
+              files: config.files,
+              sandbox: config.sandbox,
+              paths: env.paths,
+              access,
+              // 原因下面自己说，不用再记一行
+              logger: { info() {}, warn() {}, error() {} },
+            });
+            if (!sandbox) throw new Error(`跑不了命令：${problem ?? '原因不明'}`);
+            env.out(`沙箱程序：${sandbox.launcher.command}`);
+            const results = await checkSandbox({
+              sandbox,
+              access,
+              dataDir: env.paths.dataDir,
+              allowedDomains: config.files.bashNetwork,
+            });
+            for (const { name, ok, detail } of results) env.out(`${ok ? '✓' : '✗'} ${name}${ok ? '' : `：${detail}`}`);
+            const failed = results.filter((item) => !item.ok).length;
+            if (failed > 0) throw new Error(`沙箱有 ${failed} 项没过`);
           },
         },
       ],
