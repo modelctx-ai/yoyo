@@ -79,12 +79,13 @@ const APP_TABLES = [
   'meme_pack',
   'memes',
   'schedule',
+  'schedule_goals',
   'spoken',
   'tasks',
 ];
 
 /** 旧版以后新加的表：只加表，旧表一字不动。 */
-const ADDED_TABLES = ['agent_tasks', 'approvals', 'artifacts'];
+const ADDED_TABLES = ['agent_tasks', 'approvals', 'artifacts', 'schedule_goals'];
 
 /** 去掉新加的表，剩下的应该和旧版一样。 */
 function oldTables(sql: Record<string, string>): Record<string, string> {
@@ -241,6 +242,7 @@ describe('openDatabase', () => {
         repeat: null,
         weekday: null,
         enabled: false,
+        goal: null,
         lastFired: null,
       },
       {
@@ -252,6 +254,7 @@ describe('openDatabase', () => {
         repeat: 'daily',
         weekday: null,
         enabled: true,
+        goal: null,
         lastFired: '2026-10-22T15:30',
       },
     ]);

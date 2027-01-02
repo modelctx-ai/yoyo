@@ -5,6 +5,7 @@ import { createToolRegistry, tool, type LocalToolRegistry } from '@modelctx-ai/c
 import { z } from 'zod';
 
 import { errorText } from '../app/log.ts';
+import type { ScheduleKind } from '../kernel/types.ts';
 import { addSchedule, updateSchedule } from '../features/alarms/schedule.ts';
 import { ARTIFACT_MAX, ARTIFACTS_PER_TASK, deliverArtifact, deliveredNote } from '../features/tasks/artifacts.ts';
 import { DEFAULT_AGENT, agentMenu, mergeAgents, type AgentProfile } from '../features/tasks/agents.ts';
@@ -131,6 +132,12 @@ export function createYoyoTools(
     }),
   );
 
+  // 子任务里不给 work：到点开的子任务再去加日程，会自己越生越多
+  const kinds: z.ZodType<ScheduleKind> = deps.tasks ? z.enum(['alarm', 'task', 'work']) : z.enum(['alarm', 'task']);
+  const goal = {
+    goal: z.string().optional().describe('kind 是 work 才写：到点要做什么、交什么，写得让没看过这段对话的人也能照做'),
+  };
+
   registry.addTool(
     'list_alarms',
     tool({
@@ -143,7 +150,9 @@ export function createYoyoTools(
   registry.addTool(
     'add_alarm',
     tool({
-      description: '新增一个闹钟或定时任务，到点由小女仆说出来。返回存好的日程，或者说明哪里不对。',
+      description: deps.tasks
+        ? '新增一条日程。alarm、task 到点由小女仆说出来；work 到点自己开一个子任务去做，做完再说结果，主人要「每天几点帮我整理」这种就用它。返回存好的日程，或者说明哪里不对。'
+        : '新增一个闹钟或定时任务，到点由小女仆说出来。返回存好的日程，或者说明哪里不对。',
       inputSchema: z.object({
         title: z.string().describe('到点要说的话，例如「喝水」「开周会」'),
         time: z.string().describe('几点，HH:MM，24 小时制'),
@@ -156,7 +165,8 @@ export function createYoyoTools(
           .optional()
           .describe('重复：每天 daily，工作日 weekdays，每周 weekly；一次性的不写'),
         weekday: z.number().int().optional().describe('每周提醒在星期几，0 是周日'),
-        kind: z.enum(['alarm', 'task']).optional().describe('alarm 是闹钟（缺省）；task 是任务，到点先说「到点了。」'),
+        kind: kinds.optional().describe('alarm 是闹钟（缺省）；task 是任务，到点先说「到点了。」'),
+        ...goal,
       }),
       execute: async (input) => {
         const at = now();
@@ -170,6 +180,7 @@ export function createYoyoTools(
               repeat: input.repeat ?? null,
               weekday: input.weekday,
               kind: input.kind ?? 'alarm',
+              goal: input.goal,
             },
             at,
           );
@@ -195,7 +206,8 @@ export function createYoyoTools(
           .optional()
           .describe('新的重复：每天 daily，工作日 weekdays，每周 weekly；none 是改成一次性（要同时给 date）'),
         weekday: z.number().int().optional().describe('每周提醒在星期几，0 是周日'),
-        kind: z.enum(['alarm', 'task']).optional().describe('alarm 是闹钟；task 是任务'),
+        kind: kinds.optional().describe('alarm 是闹钟；task 是任务'),
+        ...goal,
         enabled: z.boolean().optional().describe('false 暂停，true 恢复'),
       }),
       execute: async (input) => {
@@ -203,16 +215,19 @@ export function createYoyoTools(
         try {
           const found = repos.schedule.list().find((entry) => entry.id === input.id);
           if (!found) return `没有这条日程：${input.id}，先用 list_alarms 看编号`;
+          if (found.kind === 'work' && !deps.tasks) return '这条日程到点要派子任务，只有主人和主线程能改';
           const time = input.time ?? found.time;
-          return updateSchedule(repos, input.id, {
+          const patch = {
             ...(input.title !== undefined ? { title: input.title } : {}),
             ...(input.time !== undefined ? { time: input.time } : {}),
             ...(input.date !== undefined ? { date: resolveDate(input.date, time, at) } : {}),
             ...(input.repeat !== undefined ? { repeat: input.repeat === 'none' ? null : input.repeat } : {}),
             ...(input.weekday !== undefined ? { weekday: input.weekday } : {}),
             ...(input.kind !== undefined ? { kind: input.kind } : {}),
+            ...(input.goal !== undefined ? { goal: input.goal } : {}),
             ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-          });
+          };
+          return updateSchedule(repos, input.id, patch, at);
         } catch (error) {
           return errorText(error);
         }

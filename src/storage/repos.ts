@@ -56,6 +56,7 @@ function scheduleOf(row: Row): ScheduleItem {
     repeat: strOrNull(row.repeat) as Repeat | null,
     weekday: numOrNull(row.weekday),
     enabled: row.enabled === 1,
+    goal: strOrNull(row.goal),
     lastFired: strOrNull(row.lastFired),
   };
 }
@@ -156,7 +157,7 @@ export function createRepos(db: DatabaseSync, clock: () => Date = () => new Date
     insertContact: db.prepare('INSERT INTO contacts (id, name, yoyo, note, created_at) VALUES (?, ?, ?, ?, ?)'),
     removeContact: db.prepare('DELETE FROM contacts WHERE id = ?'),
     schedule: db.prepare(
-      'SELECT id, title, kind, time, date, repeat, weekday, enabled, last_fired AS lastFired FROM schedule ORDER BY time',
+      'SELECT s.id, title, kind, time, date, repeat, weekday, enabled, goal, last_fired AS lastFired FROM schedule s LEFT JOIN schedule_goals g ON g.id = s.id ORDER BY time',
     ),
     insertSchedule: db.prepare(
       'INSERT INTO schedule (id, title, kind, time, date, repeat, weekday, enabled, last_fired) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -166,6 +167,8 @@ export function createRepos(db: DatabaseSync, clock: () => Date = () => new Date
       'UPDATE schedule SET title = ?, kind = ?, time = ?, date = ?, repeat = ?, weekday = ?, enabled = ?, last_fired = ? WHERE id = ?',
     ),
     removeSchedule: db.prepare('DELETE FROM schedule WHERE id = ?'),
+    writeGoal: db.prepare('INSERT OR REPLACE INTO schedule_goals (id, goal) VALUES (?, ?)'),
+    removeGoal: db.prepare('DELETE FROM schedule_goals WHERE id = ?'),
     clips: db.prepare('SELECT text, at FROM clipboard ORDER BY id DESC LIMIT ?'),
     insertClip: db.prepare('INSERT INTO clipboard (text, at) VALUES (?, ?)'),
     pruneClips: db.prepare('DELETE FROM clipboard WHERE id NOT IN (SELECT id FROM clipboard ORDER BY id DESC LIMIT ?)'),
@@ -212,6 +215,11 @@ export function createRepos(db: DatabaseSync, clock: () => Date = () => new Date
     claimApproval: db.prepare("UPDATE approvals SET ran_at = ? WHERE id = ? AND state = 'approved' AND ran_at IS NULL"),
   };
 
+  function saveGoal(item: ScheduleItem): void {
+    if (item.goal) sql.writeGoal.run(item.id, item.goal);
+    else sql.removeGoal.run(item.id);
+  }
+
   return {
     contacts: {
       list() {
@@ -229,36 +237,44 @@ export function createRepos(db: DatabaseSync, clock: () => Date = () => new Date
         return sql.schedule.all().map(scheduleOf);
       },
       insert(item) {
-        sql.insertSchedule.run(
-          item.id,
-          item.title,
-          item.kind,
-          item.time,
-          item.date ?? null,
-          item.repeat ?? null,
-          item.weekday ?? null,
-          item.enabled ? 1 : 0,
-          item.lastFired ?? null,
-        );
+        transaction(db, () => {
+          sql.insertSchedule.run(
+            item.id,
+            item.title,
+            item.kind,
+            item.time,
+            item.date ?? null,
+            item.repeat ?? null,
+            item.weekday ?? null,
+            item.enabled ? 1 : 0,
+            item.lastFired ?? null,
+          );
+          saveGoal(item);
+        });
       },
       markFired(id, occurrence) {
         sql.markFired.run(occurrence, id);
       },
       update(item) {
-        const result = sql.updateSchedule.run(
-          item.title,
-          item.kind,
-          item.time,
-          item.date ?? null,
-          item.repeat ?? null,
-          item.weekday ?? null,
-          item.enabled ? 1 : 0,
-          item.lastFired ?? null,
-          item.id,
-        );
-        return Number(result.changes) > 0;
+        return transaction(db, () => {
+          const result = sql.updateSchedule.run(
+            item.title,
+            item.kind,
+            item.time,
+            item.date ?? null,
+            item.repeat ?? null,
+            item.weekday ?? null,
+            item.enabled ? 1 : 0,
+            item.lastFired ?? null,
+            item.id,
+          );
+          if (Number(result.changes) === 0) return false;
+          saveGoal(item);
+          return true;
+        });
       },
       remove(id) {
+        sql.removeGoal.run(id);
         return Number(sql.removeSchedule.run(id).changes) > 0;
       },
     },

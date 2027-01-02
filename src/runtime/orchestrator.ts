@@ -23,12 +23,12 @@ import { tapDeltas } from '../brain/harness.ts';
 import { recordUser } from '../brain/context.ts';
 import { consolidateFailures, memorySecrets, type YoyoMemory } from '../brain/memory.ts';
 import { fixedPacer, paceSecrets } from '../brain/pace.ts';
-import { dueItems } from '../features/alarms/schedule.ts';
+import { dueItems, saveFired } from '../features/alarms/schedule.ts';
 import { notePaste } from '../features/clipboard/clipboard.ts';
 import { wantsReply } from '../features/listen/listen.ts';
 import { shouldSearch } from '../features/search/question.ts';
 import { approvalAnnounceLine, approvalRelayPrompt } from '../features/approvals/approvals.ts';
-import { announceLine, needsRelay, pendingApprovals, relayPrompt } from '../features/tasks/tasks.ts';
+import { announceLine, needsRelay, pendingApprovals, relayPrompt, startScheduled } from '../features/tasks/tasks.ts';
 import type { AgentTask, Approval } from '../kernel/types.ts';
 import { nextWhisperAt, type PaceDecision, type PaceInput } from '../kernel/pace.ts';
 import { localDateKey, minutesOf } from '../kernel/time.ts';
@@ -635,6 +635,13 @@ export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestr
       }
       const now = new Date(clock());
       for (const item of dueItems(repos.schedule.list(), now)) {
+        // 让 yoyo 做的：开一个子任务，先不出声，做完由转告说；做不了（子任务关着、没配模型）就照提醒说一声
+        if (item.kind === 'work' && model && live.get().tasks.enabled) {
+          const run = startScheduled(repos, item, now);
+          saveFired(repos, item, now);
+          if (!run.started) logger.info(`日程「${item.title}」上次开的子任务 #${run.task.id} 还没完，这次不再开`);
+          continue;
+        }
         await director.remind(item, now);
         state.lastTalk = clock();
       }

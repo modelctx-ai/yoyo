@@ -412,6 +412,21 @@ describe('brain/tools', () => {
     );
   });
 
+  test('主线程能加到点让 yoyo 做的日程；子任务不能加，也不能改', async () => {
+    const repos = memoryRepos();
+    const main = createYoyoTools({ repos, search: null, now: () => NOW, tasks: true });
+    const input = { title: '整理邮件', time: '09:00', repeat: 'daily', kind: 'work', goal: '列出要回的' };
+    const saved = (await run(main, 'add_alarm', input)) as ScheduleItem;
+    assert.deepEqual([saved.kind, saved.goal], ['work', '列出要回的']);
+    const edited = (await run(main, 'update_alarm', { id: saved.id, goal: '只看重要的' })) as ScheduleItem;
+    assert.equal(edited.goal, '只看重要的');
+
+    const worker = createYoyoTools({ repos, search: null, now: () => NOW });
+    assert.match(String(await run(worker, 'update_alarm', { id: saved.id, title: '别的' })), /只有主人和主线程能改/);
+    const schema = JSON.stringify(worker.list().find((info) => info.name === 'add_alarm')?.inputSchema);
+    assert.doesNotMatch(schema, /"work"/);
+  });
+
   test('update_alarm 改日程、暂停、恢复，记 schedule-edit、schedule-pause、schedule-resume；写错了回说明', async () => {
     const repos = memoryRepos();
     const tools = createYoyoTools({ repos, search: null, now: () => NOW });

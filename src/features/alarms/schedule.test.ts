@@ -27,6 +27,7 @@ function item(overrides: Partial<ScheduleItem> = {}): ScheduleItem {
     repeat: 'daily',
     weekday: null,
     enabled: true,
+    goal: null,
     lastFired: null,
     ...overrides,
   };
@@ -72,7 +73,32 @@ function memoryRepos() {
 const friday = new Date(2026, 9, 23, 18, 1, 0);
 const saturday = new Date(2026, 9, 24, 18, 1, 0);
 
+/** 2026 年 10 月的某天（缺省 23 号）几点。 */
+const at = (hour: number, minute = 0, day = 23) => new Date(2026, 9, day, hour, minute);
+
 describe('schedule', () => {
+  test('让 yoyo 做的当天都补；刚加、刚改时间、刚恢复的，今天过了点就从下一次开始', () => {
+    const work = item({ kind: 'work', time: '09:00' });
+    assert.equal(isDue(work, at(8, 59)), false);
+    assert.equal(isDue(work, at(23)), true, '晚上才开机也补');
+    assert.equal(isDue({ ...work, lastFired: '2026-10-23T09:00' }, at(23)), false);
+
+    const { repos } = memoryRepos();
+    const input = { title: '整理邮件', time: '09:00', repeat: 'daily', kind: 'work', goal: ' 列出要回的 ' };
+    const added = addSchedule(repos, input, at(15));
+    assert.equal(added.goal, '列出要回的');
+    assert.equal(isDue(added, at(15)), false, '下午加的不马上做');
+    assert.equal(isDue(added, at(9, 0, 24)), true);
+    const moved = updateSchedule(repos, added.id, { time: '16:00' }, at(15))!;
+    assert.equal(isDue(moved, at(16)), true);
+    pauseSchedule(repos, added.id);
+    assert.equal(isDue(resumeSchedule(repos, added.id, at(20))!, at(20)), false);
+    // 只改要做什么，不碰今天补不补；换成提醒就不留着
+    assert.equal(updateSchedule(repos, added.id, { goal: '换一件' }, at(20))?.goal, '换一件');
+    assert.equal(updateSchedule(repos, added.id, { kind: 'alarm' }, at(20))?.goal, null);
+    assert.throws(() => addSchedule(repos, { ...input, goal: '长'.repeat(4001) }), /最多 4000 字/);
+  });
+
   test('每天、工作日、一次性闹钟按日期判断', () => {
     const daily = item({ repeat: 'daily' });
     const weekdays = item({ repeat: 'weekdays' });
@@ -140,6 +166,7 @@ describe('schedule', () => {
       repeat: 'daily',
       weekday: null,
       enabled: true,
+      goal: null,
       lastFired: null,
     });
     assert.deepEqual(repos.schedule.list(), [alarm]);
@@ -237,7 +264,7 @@ describe('schedule', () => {
       [{ title: ' ' }, '日程要有标题'],
       [{ time: '3点' }, '时间要写成 HH:MM'],
       [{ repeat: 'monthly' }, '重复只能是 daily、weekdays 或 weekly'],
-      [{ kind: 'noise' }, '类型只能是 alarm 或 task'],
+      [{ kind: 'noise' }, '类型只能是 alarm、task 或 work'],
       [{ enabled: 'yes' as unknown as boolean }, 'enabled 只能是 true 或 false'],
     ];
     for (const [patch, message] of cases) {

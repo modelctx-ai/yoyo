@@ -396,6 +396,7 @@ describe('director：说、听、提醒（碎碎念和听一句经编排器）',
       repeat: 'weekdays',
       weekday: null,
       enabled: true,
+      goal: null,
       lastFired: null,
     };
     repos.schedule.insert(item);

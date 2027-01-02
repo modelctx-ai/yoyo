@@ -49,7 +49,8 @@ export interface ContactInput {
   readonly note?: string;
 }
 
-export type ScheduleKind = 'alarm' | 'task';
+/** `alarm`、`task` 到点由桌宠说一句；`work` 到点开一个子任务，yoyo 自己去做。 */
+export type ScheduleKind = 'alarm' | 'task' | 'work';
 export type Repeat = 'daily' | 'weekdays' | 'weekly';
 
 export interface ScheduleItem {
@@ -64,6 +65,8 @@ export interface ScheduleItem {
   /** `weekly` 用，0 是周日。 */
   readonly weekday: number | null;
   readonly enabled: boolean;
+  /** `work` 用：交给子任务的目标，null 是照标题做。 */
+  readonly goal: string | null;
   /** 最近一次响过的那一次：`YYYY-MM-DDTHH:MM`。 */
   readonly lastFired: string | null;
 }
@@ -75,6 +78,7 @@ export interface ScheduleInput {
   readonly repeat?: string | null;
   readonly weekday?: number;
   readonly kind?: string;
+  readonly goal?: string | null;
 }
 
 /** 改一条日程：没写的项不动。`repeat` 写 null 或空是改成一次性（要有日期）。 */
@@ -85,6 +89,7 @@ export interface SchedulePatch {
   readonly repeat?: string | null;
   readonly weekday?: number | null;
   readonly kind?: string;
+  readonly goal?: string | null;
   /** false 是暂停，true 是恢复。 */
   readonly enabled?: boolean;
 }

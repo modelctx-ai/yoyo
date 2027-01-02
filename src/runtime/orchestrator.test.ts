@@ -289,12 +289,56 @@ describe('orchestrator 一拍', () => {
       repeat: 'daily',
       weekday: null,
       enabled: true,
+      goal: null,
       lastFired: null,
     };
     repos.schedule.insert(item);
     await orchestrator.tick();
     assert.deepEqual(calls, ['sync', 'remind:喝水']);
     assert.equal(state.lastTalk, T0);
+  });
+
+  test('让 yoyo 做的到点开子任务、不出声；上次的没完不再开；子任务关着就照提醒说', async () => {
+    const work: ScheduleItem = {
+      id: 's_1',
+      title: '整理邮件',
+      kind: 'work',
+      time: '15:00',
+      date: null,
+      repeat: 'daily',
+      weekday: null,
+      enabled: true,
+      goal: '列出今天要回的',
+      lastFired: null,
+    };
+    const rig = (enabled: boolean) =>
+      orchestratorRig({
+        config: { tasks: { enabled } },
+        model: streamingModel(['嗯']),
+        state: { nextWhisper: T0 + 1e12 },
+        seed: (repos) => repos.schedule.insert(work),
+      });
+    const { orchestrator, calls, repos, clock, logger } = rig(true);
+    await orchestrator.tick();
+    await orchestrator.tick();
+    const [task, ...more] = repos.agentTasks.list();
+    assert.equal(more.length, 0, '一个点只开一次');
+    assert.deepEqual([task?.title, task?.goal, task?.origin], ['整理邮件', '列出今天要回的', 'schedule:s_1']);
+    assert.ok(!calls.some((call) => call.startsWith('remind')));
+
+    clock.now += 24 * 3_600_000;
+    await orchestrator.tick();
+    assert.equal(repos.agentTasks.list().length, 1);
+    assert.ok(logger.lines.some((line) => line.includes('上次开的子任务 #1 还没完')));
+    repos.agentTasks.update(1, { state: 'done' }, clock.now);
+    clock.now += 24 * 3_600_000;
+    await orchestrator.tick();
+    assert.equal(repos.agentTasks.list().length, 2);
+
+    const off = rig(false);
+    await off.orchestrator.tick();
+    assert.ok(off.calls.includes('remind:整理邮件'));
+    assert.equal(off.repos.agentTasks.list().length, 0);
   });
 
   test('离下一句还早就去找表情包；出错只记日志，10 分钟内不再找', async () => {

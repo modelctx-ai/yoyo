@@ -393,6 +393,18 @@ describe('web 管理页', () => {
     );
   });
 
+  test('让 yoyo 做的日程：存下要做什么，带上最近一次开的子任务', async () => {
+    const body = { title: '整理邮件', time: '09:00', repeat: 'daily', kind: 'work', goal: '列出要回的' };
+    const added = (await call('POST', '/api/alarms', body)).data as { id: string; goal: string };
+    assert.equal(added.goal, '列出要回的');
+    const origin = `schedule:${added.id}`;
+    const task = repos.agentTasks.create({ title: '整理邮件', goal: '做', criteria: [], agent: 'general', origin }, T0);
+    const [item] = (await call('GET', '/api/alarms')).data as { task?: unknown }[];
+    assert.deepEqual(item?.task, { id: task.id, state: 'queued' });
+    repos.agentTasks.update(task.id, { state: 'cancelled' }, T0);
+    assert.equal((await call('DELETE', `/api/alarms/${added.id}`)).status, 200);
+  });
+
   test('改日程：PATCH /api/alarms/:id 改字段、暂停、恢复；填错回 400，没有的回 404', async () => {
     const added = (await call('POST', '/api/alarms', { title: '周会', time: '10:00', repeat: 'weekly', weekday: 1 }))
       .data as { id: string };
@@ -408,6 +420,7 @@ describe('web 管理页', () => {
       repeat: 'weekly',
       weekday: 2,
       enabled: true,
+      goal: null,
       lastFired: null,
     });
     const paused = await call('PATCH', path, { enabled: false });
@@ -441,7 +454,7 @@ describe('web 管理页', () => {
     });
     assert.deepEqual(await call('PATCH', path, { kind: 'noise' }), {
       status: 400,
-      data: { error: '类型只能是 alarm 或 task' },
+      data: { error: '类型只能是 alarm、task 或 work' },
     });
     assert.deepEqual(await call('PATCH', '/api/alarms/s_nope', { title: '喝水' }), {
       status: 404,
