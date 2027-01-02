@@ -25,6 +25,7 @@ import {
 import type { McpServersConfig, SandboxConfig } from '../app/config.ts';
 import { errorText } from '../app/log.ts';
 import { ApprovalError } from '../features/approvals/approvals.ts';
+import { mcpScope } from '../features/approvals/grants.ts';
 import { QUESTION_TOOL } from '../features/approvals/questions.ts';
 import { TaskError } from '../features/tasks/tasks.ts';
 import type { Logger } from '../ports/index.ts';
@@ -513,24 +514,24 @@ export async function connectMcp(
       const how = permission(call.name);
       if (how === 'deny') return errorOutput('主人关掉了这个工具，没有做。');
       const server = ownerOf(call.name);
-      if (server === undefined || (how !== 'ask' && !questions)) return hub.execute(call, context);
+      if (server === undefined) return hub.execute(call, context);
       const tool = toolOf(call.name, server).name;
-      if (how !== 'ask' && questions) {
-        const step = await questions.run({ server, tool }, call, context, execute);
-        return 'output' in step ? step.output : { type: 'text', text: step.text };
-      }
-      if (!options.gate) return errorOutput('这个工具要主人批准，这里没法批准，没有做。');
-      const summary = callSummary(server, tool, call.input);
-      try {
+      if (how === 'ask') {
+        if (!options.gate) return errorOutput('这个工具要主人批准，这里没法批准，没有做。');
         const { session, runId } = context;
-        return {
-          type: 'text',
-          text: options.gate.request({ tool: call.name, input: call.input, summary, session, runId }),
-        };
-      } catch (error) {
-        if (error instanceof TaskError || error instanceof ApprovalError) return errorOutput(error.message);
-        throw error;
+        const summary = callSummary(server, tool, call.input);
+        const scope = mcpScope(server, tool);
+        const asked = { tool: call.name, input: call.input, summary, session, runId, scope };
+        try {
+          if (!options.gate.granted(asked)) return { type: 'text', text: options.gate.request(asked) };
+        } catch (error) {
+          if (error instanceof TaskError || error instanceof ApprovalError) return errorOutput(error.message);
+          throw error;
+        }
       }
+      if (!questions) return hub.execute(call, context);
+      const step = await questions.run({ server, tool }, call, context, execute);
+      return 'output' in step ? step.output : { type: 'text', text: step.text };
     },
     action(name) {
       if (name === QUESTION_TOOL) return questions?.action;

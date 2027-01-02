@@ -758,6 +758,19 @@ describe('commands', () => {
     assert.match((await run('approval', 'show', '1')).join('\n'), /填了：\npeople：2/);
   });
 
+  test('approval approve --always：同类的以后都行，grants 列出来，revoke 收回', async () => {
+    const { run, env } = cli();
+    const scope = { key: 'bash:ls', label: '跑 ls 命令' };
+    requestApproval(env.repos(), { tool: 'bash', summary: '跑命令：ls', input: {}, task: null, scope }, NOW);
+    assert.deepEqual(await run('approval', 'grants'), ['没有说过「以后都行」的']);
+    assert.deepEqual(await run('approval', 'approve', '1', '--always'), [
+      '批准了 #1「跑命令：ls」，以后跑 ls 命令都行',
+    ]);
+    assert.deepEqual(await run('approval', 'grants'), ['1\t跑 ls 命令']);
+    assert.deepEqual(await run('approval', 'revoke', '1'), ['收回了「跑 ls 命令」，以后又先问你']);
+    await assert.rejects(run('approval', 'revoke', '1'), /没有答应过的 #1/);
+  });
+
   test('approval：list 等批准的在前，show 看完整参数，approve、deny 只能点一次；批准的人是命令行', async () => {
     const { run, env } = cli();
     assert.deepEqual(await run('approval', 'list'), ['还没有批准请求']);
@@ -938,7 +951,7 @@ describe('commands', () => {
         'context tail',
         'memory core,facts,history,rules',
         'task list,show,log,agents',
-        'approval list,show',
+        'approval list,show,grants',
         'artifact list,show',
         'skill list,show',
         'search all',

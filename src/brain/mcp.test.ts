@@ -485,10 +485,11 @@ describe('brain/mcp', () => {
     test('只读的直接用，要先问的只记请求，关掉的模型看不到；批准以后照原参数做一次', async () => {
       const { ran, connector } = mailbox();
       const asked: unknown[] = [];
+      let granted = false;
       const registry = createToolRegistry();
       const hub = await connectMcp(configured({ '*': 'auto', wipe: 'deny' }), registry, recorder(), {
         connector,
-        gate: { request: (call) => (asked.push(call), '记下了') },
+        gate: { granted: () => granted, request: (call) => (asked.push(call), '记下了') },
       });
       assert.ok(hub);
       assert.deepEqual(
@@ -509,12 +510,21 @@ describe('brain/mcp', () => {
       assert.equal((await hub.execute({ id: '3', name: 'mail__wipe', input: {} }, at)).type, 'error');
       assert.deepEqual(ran, ['list {}']);
       const summary = `用 mail 的 send：to a@example.com，body ${'字'.repeat(40)}…`;
-      assert.deepEqual(asked, [{ tool: 'mail__send', input, summary, session: 's', runId: 'r' }]);
+      const scope = { key: 'mcp:["mail","send"]', label: '用 mail 的 send 工具' };
+      assert.deepEqual(asked, [{ tool: 'mail__send', input, summary, session: 's', runId: 'r', scope }]);
 
       assert.equal(await hub.action('mail__send')?.perform(input), 'send 好了');
       assert.deepEqual(ran.slice(1), [`send ${JSON.stringify(input)}`]);
       assert.equal(await hub.action('mail__wipe')?.perform({}), '没做成：这个工具后来关掉了');
       assert.equal(hub.action('bash'), undefined);
+
+      granted = true;
+      assert.deepEqual(await hub.execute({ id: '4', name: 'mail__send', input }, at), {
+        type: 'text',
+        text: 'send 好了',
+      });
+      assert.equal(asked.length, 1, '主人说过以后都行：直接做，不再记请求');
+      assert.equal((await hub.execute({ id: '5', name: 'mail__wipe', input: {} }, at)).type, 'error', '关掉的还是关掉');
       await hub.close();
     });
 

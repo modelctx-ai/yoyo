@@ -13,6 +13,7 @@ import { editRecord, editSettings, readRaw, withoutPermissions, type EditResult 
 import { errorText } from '../app/log.ts';
 import { APPROVAL_EVENT, TASK_EVENT, taskSession, taskSteps } from '../brain/context.ts';
 import { AnswerError, ApprovalError, decideApproval } from '../features/approvals/approvals.ts';
+import { approveAlways, forgetServerGrants, revokeGrant } from '../features/approvals/grants.ts';
 import { questionFields, questionOf } from '../features/approvals/questions.ts';
 import { artifactView, removeArtifact } from '../features/tasks/artifacts.ts';
 import type { AgentProfile } from '../features/tasks/agents.ts';
@@ -163,6 +164,7 @@ function approvalSummary(approval: Approval): unknown {
     decidedAt,
     note,
     done: approval.result !== null,
+    always: approval.scope?.label ?? null,
     ...(question ? { question } : {}),
   };
 }
@@ -678,10 +680,12 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
   }
 
   /** 批准或拒绝：只对等批准的有效，点第二遍报 409。 */
-  function decide(id: string, verdict: 'approved' | 'denied', answers?: unknown): unknown {
+  function decide(id: string, verdict: 'approved' | 'denied', answers?: unknown, always = false): unknown {
     approvalOf(id);
     try {
-      const decided = decideApproval(repos, Number(id), verdict, now(), 'web', answers);
+      const decided = always
+        ? approveAlways(repos, Number(id), now(), 'web').approval
+        : decideApproval(repos, Number(id), verdict, now(), 'web', answers);
       if (verdict === 'approved') deps.onApproved?.();
       return approvalSummary(decided);
     } catch (error) {
@@ -788,6 +792,7 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
           if (permitTool(deps.paths.configFile, id, tool, permission)) {
             recordServer(`MCP ${id} 的 ${tool} 改成 ${permission}`);
           }
+          forgetServerGrants(repos, id, tool);
           return ok({ tool, permission });
         }
         const enabled = switchOf(body);
@@ -797,6 +802,7 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
       if (method === 'DELETE' && parts.length === 3 && parts[1] === 'mcp') {
         removeServer(deps.paths.configFile, id);
         forgetLogin(deps.paths.mcpLoginsFile, id);
+        forgetServerGrants(repos, id);
         recordServer(`删了 MCP ${id}`);
         return ok({ removed: id });
       }
@@ -852,9 +858,20 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
         const settled = repos.approvals.list({ limit: 40 }).filter((item) => item.state !== 'pending');
         return ok([...pending, ...settled].map(approvalSummary));
       }
+      if (route === 'GET /api/grants') {
+        return ok(repos.approvalGrants.list().map(({ id: grant, tool, label }) => ({ id: grant, tool, label })));
+      }
+      if (method === 'DELETE' && parts.length === 3 && parts[1] === 'grants') {
+        try {
+          return ok({ revoked: revokeGrant(repos, Number(id), 'web').id });
+        } catch (error) {
+          if (error instanceof ApprovalError) throw new RequestError(error.message, 404);
+          throw error;
+        }
+      }
       if (method === 'GET' && parts.length === 3 && parts[1] === 'approvals') return ok(approvalView(approvalOf(id)));
       if (method === 'POST' && parts.length === 4 && parts[1] === 'approvals' && parts[3] === 'approve') {
-        return ok(decide(parts[2] ?? '', 'approved', field(body, 'answers')));
+        return ok(decide(parts[2] ?? '', 'approved', field(body, 'answers'), field(body, 'always') === true));
       }
       if (method === 'POST' && parts.length === 4 && parts[1] === 'approvals' && parts[3] === 'deny') {
         return ok(decide(parts[2] ?? '', 'denied'));

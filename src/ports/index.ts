@@ -10,6 +10,7 @@ import type {
   AgentTaskPatch,
   AgentTaskState,
   Approval,
+  ApprovalGrant,
   ApprovalInput,
   ApprovalPatch,
   ApprovalState,
@@ -248,6 +249,13 @@ export interface ApprovalRepo {
   update(id: number, patch: ApprovalPatch): Approval | null;
 }
 
+/** 主人说过「以后都行」的几类，新的在前。同一类再答应一次只留一条。 */
+export interface ApprovalGrantRepo {
+  list(): ApprovalGrant[];
+  add(input: Pick<ApprovalGrant, 'tool' | 'key' | 'label'>, now: number): ApprovalGrant;
+  remove(id: number): boolean;
+}
+
 /** 子任务的交付物。同一个子任务里同名的再交一次，原来那条换成新的（编号不变）。 */
 export interface ArtifactRepo {
   save(input: Omit<Artifact, 'id'>): Artifact;
@@ -279,4 +287,5 @@ export interface Repos {
   readonly agentTasks: AgentTaskRepo;
   readonly artifacts: ArtifactRepo;
   readonly approvals: ApprovalRepo;
+  readonly approvalGrants: ApprovalGrantRepo;
 }

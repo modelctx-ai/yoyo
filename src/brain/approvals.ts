@@ -10,11 +10,12 @@
 import { taskOfSession } from './context.ts';
 import type { ApprovalGate } from './action.ts';
 import { approvalQuestion, mainReply, requestApproval, taskReply } from '../features/approvals/approvals.ts';
+import { isGranted } from '../features/approvals/grants.ts';
 import { STATE_LABELS, TaskError, askTask, pendingApprovals } from '../features/tasks/tasks.ts';
 import type { Repos } from '../ports/index.ts';
 
 export interface ApprovalGateDeps {
-  readonly repos: Pick<Repos, 'approvals' | 'agentTasks' | 'activity'>;
+  readonly repos: Pick<Repos, 'approvals' | 'approvalGrants' | 'agentTasks' | 'activity'>;
   readonly now?: () => Date;
 }
 
@@ -22,9 +23,20 @@ export function createApprovalGate(deps: ApprovalGateDeps): ApprovalGate {
   const { repos } = deps;
   const now = deps.now ?? (() => new Date());
   return {
+    granted({ tool, summary, scope }) {
+      if (!scope || !isGranted(repos, scope)) return false;
+      repos.activity.record({ type: 'approval-auto', tool, text: summary });
+      return true;
+    },
     request(call) {
       const id = taskOfSession(call.session);
-      const common = { tool: call.tool, summary: call.summary, input: call.input, runId: call.runId };
+      const common = {
+        tool: call.tool,
+        summary: call.summary,
+        input: call.input,
+        runId: call.runId,
+        scope: call.scope,
+      };
       if (id === null) return mainReply(requestApproval(repos, { ...common, task: null }, now()));
       const task = repos.agentTasks.get(id);
       if (!task || (task.state !== 'running' && task.state !== 'waiting')) {

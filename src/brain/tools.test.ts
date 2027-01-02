@@ -80,6 +80,7 @@ function memoryRepos(): Repos & { readonly events: ActivityRecord[] } {
     agentTasks: sqlite.agentTasks,
     artifacts: sqlite.artifacts,
     approvals: sqlite.approvals,
+    approvalGrants: sqlite.approvalGrants,
   };
 }
 

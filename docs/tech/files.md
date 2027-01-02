@@ -27,6 +27,9 @@ sources:
   - id: approvals
     resource: src/features/approvals/approvals.ts
     title: 批准请求的规则
+  - id: grants
+    resource: src/features/approvals/grants.ts
+    title: 「以后都行」的规则
   - id: runner
     resource: src/runtime/approvals.ts
     title: 批准以后照做
@@ -127,7 +130,7 @@ pending ──批准──▶ approved ──开始做──▶ 做完，结果�
    └─ 过期 ──▶ expired ──交回──▶ announced
 ```
 
-* **谁能批。** 只有主人：工作台的按钮（`POST /api/approvals/:id/approve`、`deny`）和命令行（`yoyo approval approve <编号>`、`deny <编号>`）。模型没有批准的工具，`yoyo` 工具只开 `approval list`、`show`，`bash` 的沙箱读写不到数据目录，所以模型批不了自己的请求。批准、拒绝、过期、照做、请求本身都记进轨迹（`approval-ask`、`approval-approve`、`approval-deny`、`approval-expire`、`approval-run`），批的人是在 `web` 还是 `cli` 记在 `via` 里。
+* **谁能批。** 只有主人：工作台的按钮（`POST /api/approvals/:id/approve`、`deny`）和命令行（`yoyo approval approve <编号>`、`deny <编号>`）。模型没有批准的工具，`yoyo` 工具只开 `approval list`、`show`、`grants`，`bash` 的沙箱读写不到数据目录，所以模型批不了自己的请求。批准、拒绝、过期、照做、请求本身都记进轨迹（`approval-ask`、`approval-approve`、`approval-deny`、`approval-expire`、`approval-run`、`approval-grant`、`approval-revoke`、`approval-auto`），批的人是在 `web` 还是 `cli` 记在 `via` 里。
 * **点了只改状态。** 批准和拒绝只是把 `pending` 改成 `approved` 或 `denied`（一条条件更新，两边同时点只会成一次）。真正的活由常驻进程做，所以命令行批的也一样做；工作台点了会 `poke` 一下，马上做，命令行批的最多等一秒（`APPROVAL_POLL_MS`）。
 * **照做一次。** 常驻进程里的 `ApprovalRunner` 先记下开始做的时间再做（`ran_at`），照原参数调一次这个工具的动作（`Action.perform`，和 `allow` 时同一份代码，`bash` 照样经沙箱、有超时和输出上限），工具回的话存进 `result`。进程停在做的中途，下次启动不重做，补一句「做到一半 yoyo 停了，不知道做成没有，看一眼再说」再交回。[^runner]批准以后开关被改成 `deny`（工具没了）就不做，结果写「现在没有 X 这个工具了」。
 * **过期。** `files.askTimeout`（小时，缺省 24，0 不过期）：等批准等太久按拒绝算，状态 `expired`，原因写进 `note`，也交回。
@@ -148,12 +151,29 @@ MCP 的工具走同一条路，开关按工具定，见[架构](architecture.md#
 
 选「子任务调用时建请求、立刻返回，并进入 waiting」而不是让工具在 runner 里阻塞等，是因为后者要占着并行名额、模型调用有时限，而且重启就丢；现在的做法不新加状态，重启后请求和等回答的子任务都还在。
 
-**怎么拦住调用。** 每个工具是一个 `Action`（`brain/action.ts`）：`summarize`（查参数和范围，回摘要）和 `perform`（照参数做一次）。`addGated` 按开关放进注册表：`allow` 的函数直接 `perform`；`ask` 的函数换成「查一遍、记请求」，它从执行环境的上下文里拿到这一轮的会话（`task:<编号>` 还是主线程）和运行编号；没接上批准的地方（没给 `gate`）时 `ask` 的工具只会拒绝，绝不放行。所有 `Action` 同时记进一张表，批准以后常驻进程照这张表做。[^action] [^gate]
+**以后都行。** 批准时可以说同类的以后不用问。「同类」由工具自己说（`Action.scope`），建请求时和请求一起记下（表 `approval_scopes`），所以命令行不用装工具也能批：[^grants]
+
+| 工具 | 同类是 | 例子 |
+| ---- | ------ | ---- |
+| `read` | 这个目录和它的子目录 | 读 ~/Documents 里的 |
+| `write`、`edit` | 同上；两个算一类，能整个换掉就能改一段 | 写和改 notes 里的 |
+| `bash` | 开头的程序；`git`、`npm` 这类连子命令 | 跑 ls 命令、跑 git status 命令 |
+| `bash`，能另外跑代码的（`python3`、`bash`、`env`、`find`）和连着写的（`;`、`&&`、管道、重定向、`$()`） | 一模一样的那一条 | 跑「python3 plot.py」 |
+| MCP 工具 | 哪台的哪个工具 | 用 mail 的 send 工具 |
+| `change_setting` | 哪一项 | 改 whisper.interval 这一项 |
+
+* 答应过的记在表 `approval_grants`，不写进 `config.json`：那里是主人手写的开关，这里是点出来的，收回就是删一行。每次调用都现查，工作台、命令行、常驻进程看到的是同一份。
+* `ask` 的工具先照常查参数和范围，再问 `gate.granted`：答应过就直接 `perform`，记一条 `approval-auto`；没答应过才建请求。主线程和子任务一样，日程到点开的子任务也是，没人在跟前时它不会停住。
+* 它只省掉问这一步，不是一道边界：目录按解开符号链接以后的真实路径比，范围和沙箱照旧查。程序名的清单挡不全（程序总有办法跑别的程序），拦得住的是沙箱。
+* 答应一类时，同类里正在等的一起批准，已经答应过的更窄的并进来，收回时一次收干净。
+* 删掉一台 MCP 服务器、重新定它的工具怎么给，答应过的跟着删：同名的新服务器不该沿用。
+* MCP 服务器要主人填的、`undo_setting` 没有同类，只能一次次来。
+
+**怎么拦住调用。** 每个工具是一个 `Action`（`brain/action.ts`）：`summarize`（查参数和范围，回摘要）和 `perform`（照参数做一次）。`addGated` 按开关放进注册表：`allow` 的函数直接 `perform`；`ask` 的函数换成「查一遍，答应过同类就做，没有就记请求」，它从执行环境的上下文里拿到这一轮的会话（`task:<编号>` 还是主线程）和运行编号；没接上批准的地方（没给 `gate`）时 `ask` 的工具只会拒绝，绝不放行。所有 `Action` 同时记进一张表，批准以后常驻进程照这张表做。[^action] [^gate]
 
 # 还没做
 
 * 按命令内容匹配的规则（opencode 的 `bash` 按命令 glob 分别 `allow`、`ask`、`deny`），现在是整个工具一个开关。
-* 批准一次后同类的不再问（Claude Code 的「总是允许」）。
 
 [^files]: 读写文件的工具
 [^bash]: bash 工具
@@ -166,4 +186,5 @@ MCP 的工具走同一条路，开关按工具定，见[架构](architecture.md#
 [^action]: 工具的动作和 ask 的接法
 [^gate]: 记批准请求
 [^approvals]: 批准请求的规则
+[^grants]: 「以后都行」的规则
 [^runner]: 批准以后照做

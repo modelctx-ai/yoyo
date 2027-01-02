@@ -768,6 +768,30 @@ describe('web 管理页', () => {
     });
   });
 
+  test('以后都行：批准时带 always 就记下这一类，列得出来、收得回；只能批一次的报 409', async () => {
+    const ask = (scope?: { key: string; label: string }): number =>
+      requestApproval(repos, { tool: 'bash', summary: '跑命令：ls', input: {}, task: null, scope }, new Date(T0)).id;
+    const id = ask({ key: 'bash:ls', label: '跑 ls 命令' });
+    const once = ask();
+    const list = (await call('GET', '/api/approvals')).data as { id: number; always: string | null }[];
+    assert.deepEqual(
+      [id, once].map((one) => list.find((item) => item.id === one)?.always),
+      ['跑 ls 命令', null],
+    );
+    assert.equal((await call('POST', `/api/approvals/${once}/approve`, { always: true })).status, 409);
+    assert.equal((await call('POST', `/api/approvals/${id}/approve`, { always: true })).status, 200);
+    assert.equal(approved.pop(), id);
+    const grants = (await call('GET', '/api/grants')).data as { id: number; label: string }[];
+    assert.deepEqual(
+      grants.map((grant) => grant.label),
+      ['跑 ls 命令'],
+    );
+    assert.equal((await call('DELETE', `/api/grants/${grants[0]!.id}`)).status, 200);
+    assert.equal((await call('DELETE', `/api/grants/${grants[0]!.id}`)).status, 404);
+    assert.deepEqual((await call('GET', '/api/grants')).data, []);
+    repos.approvals.decide(once, 'denied', T0);
+  });
+
   test('MCP 服务器要主人填的：列表带要填哪些项，不带编号和答案；填得不对回 400、还等着，填对了才收', async () => {
     const schema = { type: 'object', properties: { people: { type: 'integer', title: '人数' } }, required: ['people'] };
     const input = { ticket: 'secret-ticket', server: 'shop', tool: 'book', message: '几位？', schema };

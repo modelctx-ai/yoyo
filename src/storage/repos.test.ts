@@ -232,6 +232,7 @@ describe('createRepos', () => {
     repos.approvals.create({ ...base, tool: 'bash', task: 7, runId: null }, 200);
     assert.deepEqual(first, {
       id: 1,
+      scope: null,
       ...base,
       state: 'pending',
       createdAt: 100,

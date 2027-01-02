@@ -7,6 +7,7 @@
 import { tool, type LocalToolRegistry, type ToolOutput } from '@modelctx-ai/ctx';
 import type { z } from 'zod';
 
+import type { ApprovalScope } from '../kernel/types.ts';
 import { TaskError } from '../features/tasks/tasks.ts';
 import { ApprovalError } from '../features/approvals/approvals.ts';
 
@@ -39,6 +40,8 @@ export async function answered(work: () => string | Promise<string>): Promise<st
 export interface Action {
   /** 参数对不对、规则让不让；对就回给人看的一句摘要，不对抛 `FileError`（不用等批准就能告诉模型）。 */
   summarize(raw: unknown): string;
+  /** 这件事算哪一类，主人能对这一类说「以后都行」。在 `summarize` 查过以后才问；没有就只能一次次批。 */
+  scope?(raw: unknown): ApprovalScope;
   /** 照参数做一次，回给模型看的话。做之前规则会再查一遍。`session` 是谁要的：子任务的会话，主线程要的不给。 */
   perform(raw: unknown, signal?: AbortSignal, session?: string): Promise<string>;
   /** 主人拒绝了或等太久：有东西在等着就告诉它不用等了，回它最后的话。没有就不回。 */
@@ -54,6 +57,7 @@ export function defineAction<I>(
   schema: z.ZodType<I>,
   check: (input: I) => string,
   run: (input: I, signal?: AbortSignal) => Promise<string>,
+  scope?: (input: I) => ApprovalScope,
 ): Action {
   const parse = (raw: unknown): I => {
     const parsed = schema.safeParse(raw);
@@ -75,18 +79,25 @@ export function defineAction<I>(
       }
     },
     perform: (raw, signal) => run(parse(raw), signal),
+    ...(scope ? { scope: (raw) => scope(parse(raw)) } : {}),
   };
 }
 
-/** 模型调了 `ask` 的工具：记下批准请求，回给模型的话。`session` 是这一轮的会话，`runId` 是这一轮的运行编号。 */
+/** 模型调的一次 `ask` 的工具。`session` 是这一轮的会话，`runId` 是这一轮的运行编号。 */
+export interface GatedCall {
+  readonly tool: string;
+  readonly input: unknown;
+  readonly summary: string;
+  readonly session: string;
+  readonly runId?: string | undefined;
+  readonly scope?: ApprovalScope | undefined;
+}
+
 export interface ApprovalGate {
-  request(call: {
-    readonly tool: string;
-    readonly input: unknown;
-    readonly summary: string;
-    readonly session: string;
-    readonly runId?: string | undefined;
-  }): string;
+  /** 主人对这一类说过「以后都行」：记一笔，可以直接做。 */
+  granted(call: GatedCall): boolean;
+  /** 记下批准请求，回给模型的话。 */
+  request(call: GatedCall): string;
 }
 
 export interface AskDeps {
@@ -97,7 +108,8 @@ export interface AskDeps {
 }
 
 /** `ask` 的工具说明末尾加的一句：模型据此知道调了不等于做了。 */
-export const ASK_NOTE = '要主人在工作台里批准才会真的做：调用以后只是记下一条待批准的请求，先别当作做完了。';
+export const ASK_NOTE =
+  '要主人在工作台里批准才会真的做：调用以后只是记下一条待批准的请求，先别当作做完了；主人说过同类的以后都行，就直接做，回的是结果。';
 
 const text = (value: string): ToolOutput => ({ type: 'text', text: value });
 
@@ -110,7 +122,7 @@ export interface GatedTool<I> {
 }
 
 /**
- * 把一个工具放进注册表：`deny` 不放，`allow` 直接做，`ask` 放进来但每次调用都只记批准请求。
+ * 把一个工具放进注册表：`deny` 不放，`allow` 直接做，`ask` 放进来但每次调用都只记批准请求，主人说过同类的「以后都行」才直接做。
  * 动作同时记进 `actions`，批准以后常驻进程照它做。
  */
 export function addGated<I>(registry: LocalToolRegistry, deps: AskDeps, spec: GatedTool<I>): void {
@@ -135,10 +147,12 @@ export function addGated<I>(registry: LocalToolRegistry, deps: AskDeps, spec: Ga
   // 换成建批准请求的函数：它拿得到这一轮的会话，知道是主线程还是哪个子任务要的
   registry.executor.register(
     definition,
-    (raw, context) => {
+    async (raw, context) => {
       try {
+        const { session, runId, signal } = context;
         const summary = action.summarize(raw);
-        return text(gate.request({ tool: name, input: raw, summary, session: context.session, runId: context.runId }));
+        const asked = { tool: name, input: raw, summary, session, runId, scope: action.scope?.(raw) };
+        return text(gate.granted(asked) ? await action.perform(raw, signal) : gate.request(asked));
       } catch (error) {
         if (error instanceof FileError || error instanceof TaskError || error instanceof ApprovalError) {
           return text(error.message);

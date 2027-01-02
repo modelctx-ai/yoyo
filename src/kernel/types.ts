@@ -239,6 +239,19 @@ export interface Artifact {
 /** 要主人批准的一次工具调用：等批准、批准了、拒绝了、过期了。 */
 export type ApprovalState = 'pending' | 'approved' | 'denied' | 'expired';
 
+/** 一件要批准的事算哪一类：`key` 用来比对，`label` 给人看（「写和改 notes 里的」「跑 git status 命令」）。 */
+export interface ApprovalScope {
+  readonly key: string;
+  readonly label: string;
+}
+
+/** 主人说过「以后都行」的一类。 */
+export interface ApprovalGrant extends ApprovalScope {
+  readonly id: number;
+  readonly tool: string;
+  readonly createdAt: number;
+}
+
 /**
  * 模型调了开关是 `ask` 的工具（`files.read`、`write`、`edit`、`bash`）：不当场做，记成一条等主人在工作台里批准。
  * 批准了由常驻进程照原参数做一次，结果交回主线程（或等批准的子任务）。
@@ -267,6 +280,8 @@ export interface Approval {
   readonly note: string | null;
   /** 结果交回主线程（或子任务）的时间。 */
   readonly announcedAt: number | null;
+  /** 能不能「以后都行」，行的是哪一类；只能批一次的是 null。 */
+  readonly scope: ApprovalScope | null;
 }
 
 export interface ApprovalInput {
@@ -275,6 +290,7 @@ export interface ApprovalInput {
   readonly input: string;
   readonly task: number | null;
   readonly runId: string | null;
+  readonly scope?: ApprovalScope | undefined;
 }
 
 /** 能改的字段。 */

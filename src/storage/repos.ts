@@ -6,6 +6,7 @@ import type {
   AgentTask,
   AgentTaskState,
   Approval,
+  ApprovalGrant,
   ApprovalState,
   Artifact,
   Contact,
@@ -87,6 +88,21 @@ function approvalOf(row: Row): Approval {
     result: strOrNull(row.result),
     note: strOrNull(row.note),
     announcedAt: numOrNull(row.announced_at),
+    scope: row.scope === null ? null : { key: str(row.scope), label: str(row.scope_label) },
+  };
+}
+
+/** 批准请求连同它算哪一类；类记在另一张表里，旧库的 `approvals` 不用动。 */
+const APPROVALS =
+  'SELECT a.*, s.scope, s.label AS scope_label FROM approvals a LEFT JOIN approval_scopes s ON s.id = a.id';
+
+function grantOf(row: Row): ApprovalGrant {
+  return {
+    id: Number(row.id),
+    tool: str(row.tool),
+    key: str(row.scope),
+    label: str(row.label),
+    createdAt: Number(row.created_at),
   };
 }
 
@@ -206,9 +222,14 @@ export function createRepos(db: DatabaseSync, clock: () => Date = () => new Date
     insertApproval: db.prepare(
       'INSERT INTO approvals (tool, summary, input, task_id, run_id, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ),
-    approval: db.prepare('SELECT * FROM approvals WHERE id = ?'),
-    approvals: db.prepare('SELECT * FROM approvals ORDER BY id DESC LIMIT ?'),
-    taskApprovals: db.prepare('SELECT * FROM approvals WHERE task_id = ? ORDER BY id DESC LIMIT ?'),
+    approval: db.prepare(`${APPROVALS} WHERE a.id = ?`),
+    approvals: db.prepare(`${APPROVALS} ORDER BY a.id DESC LIMIT ?`),
+    taskApprovals: db.prepare(`${APPROVALS} WHERE a.task_id = ? ORDER BY a.id DESC LIMIT ?`),
+    insertScope: db.prepare('INSERT INTO approval_scopes (id, scope, label) VALUES (?, ?, ?)'),
+    grants: db.prepare('SELECT * FROM approval_grants ORDER BY id DESC'),
+    grant: db.prepare('SELECT * FROM approval_grants WHERE scope = ?'),
+    addGrant: db.prepare('INSERT OR REPLACE INTO approval_grants (tool, scope, label, created_at) VALUES (?, ?, ?, ?)'),
+    removeGrant: db.prepare('DELETE FROM approval_grants WHERE id = ?'),
     decideApproval: db.prepare(
       "UPDATE approvals SET state = ?, decided_at = ?, note = COALESCE(?, note) WHERE id = ? AND state = 'pending'",
     ),
@@ -394,6 +415,7 @@ export function createRepos(db: DatabaseSync, clock: () => Date = () => new Date
           'pending',
           now,
         );
+        if (input.scope) sql.insertScope.run(lastInsertRowid, input.scope.key, input.scope.label);
         return approvalOf(sql.approval.get(lastInsertRowid)!);
       },
       get(id) {
@@ -431,6 +453,14 @@ export function createRepos(db: DatabaseSync, clock: () => Date = () => new Date
         const changed = db.prepare(`UPDATE approvals SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
         return Number(changed.changes) > 0 ? this.get(id) : null;
       },
+    },
+    approvalGrants: {
+      list: () => sql.grants.all().map(grantOf),
+      add(input, now) {
+        sql.addGrant.run(input.tool, input.key, input.label, now);
+        return grantOf(sql.grant.get(input.key)!);
+      },
+      remove: (id) => Number(sql.removeGrant.run(id).changes) > 0,
     },
     artifacts: {
       save(input) {

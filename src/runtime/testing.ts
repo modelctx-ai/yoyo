@@ -124,6 +124,7 @@ export function memoryRepos(options: { readonly now?: () => Date } = {}): Repos 
     agentTasks: sqlite.agentTasks,
     artifacts: sqlite.artifacts,
     approvals: sqlite.approvals,
+    approvalGrants: sqlite.approvalGrants,
   };
 }
 

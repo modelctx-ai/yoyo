@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'vite-plus/test';
@@ -8,6 +8,7 @@ import { createToolRegistry, type LocalToolRegistry, type ToolOutput } from '@mo
 
 import { parseConfig } from '../app/config.ts';
 import { resolvePaths } from '../app/paths.ts';
+import { approveAlways, revokeGrant } from '../features/approvals/grants.ts';
 import { createAgentTask } from '../features/tasks/tasks.ts';
 import { memoryRepos } from '../runtime/testing.ts';
 import { ASK_NOTE, type ActionTable } from './action.ts';
@@ -109,6 +110,42 @@ describe('先问：ask 的工具', () => {
       await actions.get('write')!.perform({ path: '../escape.md', content: 'x' }),
       /不给读写|只能写在工作区里/,
     );
+  });
+
+  test('主人说过「以后都行」：同一个目录里写和改直接做，别处照问；范围照查；收回以后又先问', async () => {
+    const { registry, repos, workspace } = rig();
+    await call(registry, MAIN, 'write', { path: 'notes/a.md', content: 'A' });
+    const { grant } = approveAlways(repos, 1, NOW, 'web');
+    assert.equal(grant.label, '写和改 notes 里的');
+    assert.match(
+      await call(registry, MAIN, 'write', { path: 'notes/2027/b.md', content: 'B' }),
+      /^写好了：notes\/2027\/b.md/,
+    );
+    assert.match(
+      await call(registry, MAIN, 'edit', { path: 'notes/2027/b.md', old: 'B', new: 'C' }),
+      /^改好了：notes\/2027\/b.md/,
+    );
+    assert.equal(readFileSync(join(workspace, 'notes', '2027', 'b.md'), 'utf8'), 'C');
+    assert.deepEqual(
+      repos.activity
+        .list(20)
+        .filter((e) => e.type === 'approval-auto')
+        .map((e) => e['tool']),
+      ['write', 'edit'],
+    );
+    assert.match(await call(registry, MAIN, 'write', { path: 'c.md', content: 'C' }), /批准请求 #2/);
+    assert.match(
+      await call(registry, MAIN, 'write', { path: 'notes/../../x.md', content: 'x' }),
+      /只能写在工作区里|不给读写/,
+    );
+    mkdirSync(join(workspace, '..', 'outside'), { recursive: true });
+    symlinkSync(join(workspace, '..', 'outside'), join(workspace, 'notes', 'link'));
+    assert.match(
+      await call(registry, MAIN, 'write', { path: 'notes/link/x.md', content: 'x' }),
+      /只能写在工作区里|不给读写/,
+    );
+    revokeGrant(repos, grant.id, 'web');
+    assert.match(await call(registry, MAIN, 'write', { path: 'notes/d.md', content: 'D' }), /批准请求 #3/);
   });
 
   test('范围先查：不在范围里的、改不了的不会变成批准请求，直接说清楚', async () => {
