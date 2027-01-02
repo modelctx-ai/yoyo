@@ -63,6 +63,8 @@ sources:
 | `search <词>... [--in chat,tasks,files,facts,alarms,contacts] [--limit N]` | 在对话、子任务、交付物（按文件名）、记住的事、日程、联系人里一起找，几个词都要有，每类新的在前；一行开头是哪一类，带着能接着查的编号 [^search] |
 | `log tail` | 最近做过的事 |
 
+`mcp` 整个不开给 agent：加服务器等于让它在这台电脑上起进程，`list` 打出的命令和网址里也可能写着密钥。
+
 改东西（加、改、暂停日程，派子任务，取消）还走各自的工具：`alarm edit`、`pause`、`resume` 不开给 agent，主线程改日程用 `update_alarm`：参数有结构，规则不让做的能原样交回模型。
 
 # 加一条命令时

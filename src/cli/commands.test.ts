@@ -97,6 +97,39 @@ function quietServices(calls: string[]): AppOverrides {
 }
 
 describe('commands', () => {
+  test('mcp：加、停、开、删；不列密钥；网址不写沙箱', async () => {
+    const { run, paths, env } = cli({
+      config: { ...CONSOLE_CONFIG, mcpServers: { old: { command: 'node', args: ['a.js'], env: { KEY: 'sk-1' } } } },
+    });
+    const written = () => (JSON.parse(readFileSync(paths.configFile, 'utf8')) as { mcpServers: unknown }).mcpServers;
+    assert.deepEqual(await run('mcp', 'list'), ['old\t开着\tnode a.js']);
+    assert.deepEqual(await run('mcp', 'add', 'notes', 'npx -y notes-mcp', '--domains', 'a.com, b.com'), [
+      '加了 notes',
+      '注意：llm.tools 关着，打开才会连',
+    ]);
+    await run('mcp', 'add', 'web', 'https://mcp.example/mcp');
+    await run('mcp', 'add', 'free', 'via serve', '--no-sandbox');
+    await assert.rejects(run('mcp', 'add', 'web', 'x'), /已经有一台叫 web 的/);
+    await assert.rejects(run('mcp', 'add', 'a b', 'x'), /名字只能用/);
+    assert.deepEqual(await run('mcp', 'off', 'old'), ['停了 old']);
+    assert.deepEqual(await run('mcp', 'off', 'old'), ['old 本来就停着']);
+    assert.deepEqual(written(), {
+      old: { command: 'node', args: ['a.js'], env: { KEY: 'sk-1' }, enabled: false },
+      notes: {
+        command: 'npx',
+        args: ['-y', 'notes-mcp'],
+        sandbox: { allowedDomains: ['a.com', 'b.com'], allowWrite: [] },
+      },
+      web: { url: 'https://mcp.example/mcp' },
+      free: { command: 'via', args: ['serve'], sandbox: false },
+    });
+    assert.deepEqual(await run('mcp', 'on', 'old'), ['开了 old']);
+    for (const name of ['old', 'notes', 'free']) await run('mcp', 'rm', name);
+    await assert.rejects(run('mcp', 'rm', 'old'), /没有叫 old 的/);
+    assert.deepEqual(await run('mcp', 'list'), ['web\t开着\thttps://mcp.example/mcp']);
+    assert.ok(!JSON.stringify(env.repos().activity.list(50)).includes('sk-1'));
+  });
+
   test('skill：列出找到的和写错的，看全文，单独关掉再打开；yoyo 自己只能看', async () => {
     const first = cli({ config: { ...CONSOLE_CONFIG, skills: { dirs: [] } } });
     const home = first.paths.dataDir;

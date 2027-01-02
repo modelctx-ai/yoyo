@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { accessSync, constants, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import type { McpServerConfig } from '@modelctx-ai/ctx-mcp';
 
 import type { SandboxConfig } from '../app/config.ts';
 import { inside } from '../features/files/access.ts';
-import { real } from './files.ts';
+import { expandPath, real } from './files.ts';
 
 /**
  * 把 stdio 的 MCP 服务器放进沙箱程序里启动（缺省 srt，`@anthropic-ai/sandbox-runtime`）。
@@ -112,11 +113,29 @@ export function sandboxed(server: McpServerConfig, launcher: SandboxLauncher): M
   return { ...rest, command: program, args: programArgs };
 }
 
-/** 这台服务器要不要放进沙箱：有 `command`、没写 `"sandbox": false`。 */
-export function wantsSandbox(raw: unknown, server: McpServerConfig): boolean {
-  if (!('command' in server)) return false;
-  const flag = isRecord(raw) ? raw['sandbox'] : undefined;
-  return flag !== false && flag !== 'false';
+/** 一台服务器在 `sandbox.policy` 之外另外放行的。 */
+export interface SandboxGrant {
+  readonly allowedDomains: readonly string[];
+  readonly allowWrite: readonly string[];
+}
+
+const texts = (value: unknown) => list(value).filter((item): item is string => typeof item === 'string');
+
+/**
+ * 这台服务器要不要放进沙箱，要的话另外放行哪里；不放是 null。只有带 `command` 的能放。
+ * 自己写了的照自己的：`false` 不放，`true` 或 `{ allowedDomains, allowWrite }` 放；没写、写错的看 `sandbox.enabled`。
+ */
+export function sandboxGrant(raw: unknown, server: McpServerConfig, enabled: boolean): SandboxGrant | null {
+  if (!('command' in server)) return null;
+  const own = isRecord(raw) ? raw['sandbox'] : undefined;
+  if (own === false || own === 'false') return null;
+  if (isRecord(own)) {
+    return {
+      allowedDomains: texts(own['allowedDomains']),
+      allowWrite: texts(own['allowWrite']).map((path) => expandPath(path, homedir(), homedir())),
+    };
+  }
+  return enabled || own === true || own === 'true' ? { allowedDomains: [], allowWrite: [] } : null;
 }
 
 function readPolicyFile(file: string): Json {
@@ -156,13 +175,47 @@ function resolveSandbox(config: SandboxConfig, options: PrepareSandboxOptions) {
   return { command, programOptions, policy, policyFile };
 }
 
+/** 在 `policy` 上加这台服务器另外放行的；什么都没有就原样。 */
+function granted(policy: Json, grant: SandboxGrant): Json {
+  const add = (part: string, key: string, extra: readonly string[]): Json => {
+    const base = isRecord(policy[part]) ? policy[part] : {};
+    return extra.length > 0 ? { [part]: { ...base, [key]: [...list(base[key]), ...extra] } } : {};
+  };
+  return {
+    ...policy,
+    ...add('network', 'allowedDomains', grant.allowedDomains),
+    ...add('filesystem', 'allowWrite', grant.allowWrite),
+  };
+}
+
+/**
+ * Linux 的沙箱只能把已经有的目录放成可写：还没有的先建好，不然头一次用 `npx` 的机器上没有 `~/.npm`，服务器起不来。
+ * 建不了就算了，服务器自己会报写不了。
+ */
+function makeWritable(dirs: readonly string[]): void {
+  if (process.platform !== 'linux') return;
+  for (const dir of dirs) {
+    if (dir.includes('*')) continue;
+    try {
+      mkdirSync(expandPath(dir, homedir(), homedir()), { recursive: true });
+    } catch {
+      // 已经是一个文件，或没权限
+    }
+  }
+}
+
 /**
  * 找沙箱程序、读 `policy`、写设置文件。任何一步不成都抛错（说明为什么），调用方据此不启动要放进沙箱的服务器，
  * 不退回到不加沙箱运行。
  */
-export function prepareSandbox(config: SandboxConfig, options: PrepareSandboxOptions): SandboxLauncher {
+export function prepareSandbox(
+  config: SandboxConfig,
+  options: PrepareSandboxOptions,
+  grant: SandboxGrant = { allowedDomains: [], allowWrite: [] },
+): SandboxLauncher {
   const { command, programOptions, policy, policyFile } = resolveSandbox(config, options);
-  const settings = sandboxSettings(policy, {
+  makeWritable(grant.allowWrite);
+  const settings = sandboxSettings(granted(policy, grant), {
     dataDir: options.dataDir,
     configFile: options.configFile,
     ...(policyFile ? { policyFile } : {}),

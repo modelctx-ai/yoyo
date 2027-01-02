@@ -161,9 +161,21 @@ yoyo skill show weekly-report   # 看全文
 yoyo skill off weekly-report    # 单独关掉，on 再打开，马上生效
 ```
 
+工作台的「能力」里也列着它们，能开能关；macOS 上点「打开文件夹」就到放 Skill 的地方。
+
 # 接 MCP 服务器
 
-打开 `llm.tools`，再按常见的 `mcpServers` 写法加服务器，回复时模型就能用它们的工具：
+在工作台的「能力」里点「加一台」，填名字和启动命令或网址，保存后一两秒开始连。命令要密钥就填环境变量，网址要密钥就填请求头，一行一个。这里加的命令缺省关进沙箱，能连的域名、能写的目录在下面填；`npx`、`uvx` 开头的会先填好下载要用的。每一台写着连没连上、有几个工具、在不在沙箱里，没连上的写着原因，能停、能删。工具总开关 `llm.tools` 关着时页上会说，点一下就打开。
+
+命令行也行，密钥除外（不让它留在终端的历史里）：
+
+```sh
+yoyo mcp add notes "npx -y notes-mcp" --domains registry.npmjs.org --write ~/.npm,~/notes
+yoyo mcp add docs https://mcp.example.com/mcp
+yoyo mcp list        # off、on 停和开，rm 删
+```
+
+也可以直接改 `config.json`：打开 `llm.tools`，再按常见的 `mcpServers` 写法加：
 
 ```json
 {
@@ -178,18 +190,20 @@ yoyo skill off weekly-report    # 单独关掉，on 再打开，马上生效
 * 有 `command` 走 stdio（`args`、`env`、`cwd`），有 `url` 走 Streamable HTTP，`"type": "sse"` 走 SSE。
 * `include`、`exclude` 用服务器上的原名挑工具，`"enabled": false` 先不连。
 * 工具名加服务器前缀，例如 `notes__search_notes`。
-* 一次工具调用最多等 60 秒，到点按没做成告诉模型；慢的服务器写 `"callTimeoutMs": 300000`（毫秒，`0` 是一直等）。连接加列工具最多等 15 秒，`"timeoutMs"` 同样能改。
+* 一次工具调用最多等 60 秒，到点按没做成告诉模型；慢的服务器写 `"callTimeoutMs": 300000`（毫秒，`0` 是一直等）。连接加列工具最多等 60 秒（`npx` 头一次要下载），`"timeoutMs"` 同样能改。yoyo 不等它们连上就先起来，连上了工具自己进来；命令行说一句时最多等 15 秒。
 * 连不上只记一行，其余照常。用着的服务器断了（进程退出、网断了），yoyo 隔 5 秒、30 秒、2 分钟、10 分钟、10 分钟各重连一次，连上了工具就回来；都不行就不再试，重启 yoyo 再连。
 
 # 把 MCP 服务器关进沙箱
 
-有 `command` 的服务器是 yoyo 以你的身份启动的进程，能读写你能读写的所有文件，能连任何网络。打开 `sandbox` 后，yoyo 把每台这样的服务器改成由沙箱程序启动：
+有 `command` 的服务器是 yoyo 以你的身份启动的进程，能读写你能读写的所有文件，能连任何网络。关进沙箱的，yoyo 改成由沙箱程序启动：
 
 ```text
 srt --settings <设置文件> -- <command> <args…>
 ```
 
 srt 是 Claude Code 用的沙箱程序（npm 包 `@anthropic-ai/sandbox-runtime`）。yoyo 不安装、不加载它，只改写启动命令；任何接受这条命令行的程序都可以写进 `sandbox.command`。有 `url` 的服务器不受影响。
+
+每台可以单独说要不要进：在「能力」里勾「关进沙箱」，或者写 `mcpServers.<名字>.sandbox`。没说过的跟着 `sandbox.enabled` 走，它缺省关着，所以以前加的服务器照旧不进。
 
 ```json
 {
@@ -204,6 +218,11 @@ srt 是 Claude Code 用的沙箱程序（npm 包 `@anthropic-ai/sandbox-runtime`
   },
   "mcpServers": {
     "notes": { "command": "node", "args": ["/path/to/notes-server.js"] },
+    "mail": {
+      "command": "npx",
+      "args": ["-y", "mail-mcp"],
+      "sandbox": { "allowedDomains": ["registry.npmjs.org", "mail.example.com"], "allowWrite": ["~/.npm"] }
+    },
     "via": { "command": "via", "args": ["serve"], "sandbox": false }
   }
 }
@@ -211,10 +230,10 @@ srt 是 Claude Code 用的沙箱程序（npm 包 `@anthropic-ai/sandbox-runtime`
 
 | 键 | 缺省 | 作用 |
 | --- | --- | --- |
-| `sandbox.enabled` | `false` | 打开后，`mcpServers` 里有 `command` 的服务器都在沙箱程序里启动 |
+| `sandbox.enabled` | `false` | 打开后，`mcpServers` 里有 `command`、没单独说过的服务器都在沙箱程序里启动 |
 | `sandbox.command` | `srt` | 沙箱程序和它自己的选项：一个字符串当一个程序名（可以是路径），或者一个数组，例如 `["srt", "--debug"]`。yoyo 在后面接 `--settings <文件> -- <命令…>` |
 | `sandbox.policy` | 不写 | 交给沙箱程序的设置（srt 的 settings 格式），或一个 JSON 文件的路径（相对 `config.json` 所在目录），每次启动时读。yoyo 不检查里面的字段，由沙箱程序检查 |
-| `mcpServers.<名字>.sandbox` | 不写 | 写 `false` 这台服务器不放进沙箱，例如自己会加沙箱的 `via serve` |
+| `mcpServers.<名字>.sandbox` | 不写 | `false` 不进沙箱，例如自己会加沙箱的 `via serve`；`true` 进；写成 `{ "allowedDomains": […], "allowWrite": […] }` 也是进，再给这一台多放行这些，加在 `policy` 之上，别的服务器没有 |
 
 yoyo 在 `policy` 之上加几项，写成 yoyo 数据目录里的 `sandbox/settings-<哈希>.json`（目录只有你能进，文件只有你能读写，内容相同就复用）：
 
@@ -223,10 +242,10 @@ yoyo 在 `policy` 之上加几项，写成 yoyo 数据目录里的 `sandbox/sett
 
 服务器的 `env`、`cwd` 照常生效：srt 在 `cwd` 里启动，把环境变量交给里面的进程。
 
-**启动不了就不启动。** 沙箱打开了，但 `sandbox.command` 在 PATH 上找不到，或者 `policy` 指向的文件读不出、不是 JSON 对象，yoyo 记一行，例如：
+**启动不了就不启动。** 有服务器要进沙箱，但 `sandbox.command` 在 PATH 上找不到，或者 `policy` 指向的文件读不出、不是 JSON 对象，yoyo 记一行，例如：
 
 ```text
-沙箱程序 srt 找不到，sandbox.enabled 打开了，这些 MCP 不启动：notes
+沙箱程序 srt 找不到，这些 MCP 要进沙箱，不启动：notes
 ```
 
 这些服务器都不启动，不会退回到不加沙箱运行。有 `url` 的和写了 `"sandbox": false` 的照常连。srt 自己拒绝启动时（例如 `policy` 里的字段写错，`network.allowedDomains: Expected array, received string`；或者缺依赖），它的报错打在 yoyo 的标准错误上，这台服务器记一行「MCP notes 没连上：Attempted to send a request from a closed client」，同样不退回到不加沙箱。
@@ -259,7 +278,7 @@ srt --version
 
 ## 沙箱里是什么样
 
-* **文件**：整个文件系统只读，只有 `filesystem.allowWrite` 里的目录能写。HOME 也只读，写的时候报 `EROFS`。服务器要存东西，就把它的目录写进 `allowWrite`。
+* **文件**：整个文件系统只读，只有 `filesystem.allowWrite` 里的目录能写。HOME 也只读，写的时候报 `EROFS`。服务器要存东西，就把它的目录写进 `allowWrite`。Linux 上还没有的目录 yoyo 会先建好。
 * **进程**：每台服务器在自己的 PID 命名空间里，看不到别的进程。
 * **网络**：缺省全部拒绝。要连的域名写进 `network.allowedDomains`（用 `npx -y` 启动的服务器还要 `registry.npmjs.org`）。放行的流量经 srt 在本机开的代理走，沙箱里的进程拿到 `HTTPS_PROXY`、`HTTP_PROXY` 环境变量。`curl` 自动走代理；Node 的全局 `fetch` 缺省不看这两个变量，用 Node 写、靠 `fetch` 联网的服务器会解析不了域名（`EAI_AGAIN`）。给这台服务器加 `"env": { "NODE_USE_ENV_PROXY": "1" }`（Node 24.0、22.21 起有），`fetch` 就走代理。Node 22 会在标准错误上打一行 `EnvHttpProxyAgent is experimental`，不影响使用。
 * **开销**：srt 每启动一台服务器大约多半秒，之后的调用不再经过 srt，和不加沙箱一样快。

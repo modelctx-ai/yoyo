@@ -2,11 +2,14 @@
  * 管理页的接口：只做主人在命令行里也能做的事（看状态、上下文和记录，管记忆、日程和联系人，让 yoyo 说一句或听一句），
  * 用的也是同一套函数。HTTP 和安全检查在 `server.ts`。
  */
+import { mkdirSync } from 'node:fs';
+
 import { compareEntries, textOf, type Context, type Entry } from '@modelctx-ai/ctx';
 import { MEMORY_DEFAULTS } from '@modelctx-ai/ctx-memory';
 
-import type { LiveConfig } from '../app/config.ts';
-import { editRecord, type EditResult } from '../app/settings.ts';
+import { parseConfig, type LiveConfig } from '../app/config.ts';
+import { addServer, listServers, removeServer, toggleServer } from '../app/mcp-servers.ts';
+import { editRecord, editSettings, readRaw, type EditResult } from '../app/settings.ts';
 import { errorText } from '../app/log.ts';
 import { APPROVAL_EVENT, TASK_EVENT, taskSession, taskSteps } from '../brain/context.ts';
 import { ApprovalError, decideApproval } from '../features/approvals/approvals.ts';
@@ -17,6 +20,8 @@ import { paceNote, type PaceDecision, type PaceOptions } from '../kernel/pace.ts
 import type { AgentTask, Approval, Artifact } from '../kernel/types.ts';
 import type { Paths } from '../app/paths.ts';
 import { allFacts, forgetFact as forgetMemoryFact, type YoyoMemory } from '../brain/memory.ts';
+import type { McpServerState } from '../brain/mcp.ts';
+import { createYoyoSkills, problemText } from '../brain/skills.ts';
 import { addSchedule, removeSchedule, updateSchedule } from '../features/alarms/schedule.ts';
 import { addContact, removeContact } from '../features/contacts/contacts.ts';
 import type { ArtifactFiles, PetHost, Repos } from '../ports/index.ts';
@@ -26,7 +31,7 @@ import { SettingsError, readSettings, saveFields, saveSwitches, saveText } from 
 export interface WebDeps {
   /** 每次读现在的那份：就地换上的项（例如几档间隔）页面上马上看得到。 */
   readonly config: LiveConfig;
-  readonly paths: Pick<Paths, 'inboxFile' | 'configFile'>;
+  readonly paths: Pick<Paths, 'inboxFile' | 'configFile' | 'skillsDir'>;
   readonly repos: Repos;
   /** 主线程的上下文；`store` 用来读子任务各自的会话。 */
   readonly context: Pick<Context, 'entries' | 'store'>;
@@ -59,6 +64,8 @@ export interface WebDeps {
   readonly app?: boolean;
   /** 该有 `bash` 却没有的原因（沙箱程序找不到之类）；能用、或者主人自己关的是 null。 */
   readonly bashProblem?: string | null;
+  /** 每台 MCP 服务器现在连没连上。常驻进程里才有。 */
+  readonly mcp?: () => readonly McpServerState[];
   readonly now?: () => Date;
 }
 
@@ -158,6 +165,13 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** 开还是停：`{ enabled }`。 */
+function switchOf(body: unknown): boolean {
+  const enabled = field(body, 'enabled');
+  if (typeof enabled !== 'boolean') throw new RequestError('enabled 只能是 true 或 false');
+  return enabled;
+}
+
 /** 删的东西没找到就回 404。 */
 function removed<T>(value: T | null, what: string): T {
   if (value === null) throw new RequestError(`没有这${what}`, 404);
@@ -236,6 +250,64 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
   /** 开关和表单改成了就记一笔，和命令行、模型改的一样能撤销。 */
   function recordEdit(result: EditResult): void {
     if (result.changes.length > 0) repos.activity.record(editRecord('web', result.changes));
+  }
+
+  /** 「能力」页：MCP 服务器和 Skill。列的是 config.json 里现在写着的，状态是常驻进程里正在用的。 */
+  function abilities(): unknown {
+    const file = deps.paths.configFile;
+    const written = parseConfig(readRaw(file));
+    const live = deps.config.get();
+    const running = new Map((deps.mcp?.() ?? []).map((server) => [server.name, server]));
+    const servers = listServers(file).map(({ name, target, enabled }) => {
+      if (!enabled) return { name, target, state: 'disabled' };
+      if (!written.llm.tools) return { name, target, state: 'off' };
+      // 刚改过、常驻进程还没按新的重建：现在的状态说的是旧配置
+      const same = JSON.stringify(written.mcpServers[name]) === JSON.stringify(live.mcpServers[name]);
+      const found = live.llm.tools && same ? running.get(name) : undefined;
+      if (!found || found.state === 'disabled') return { name, target, state: 'pending' };
+      return { target, ...found, ...(found.state === 'connecting' ? { state: 'pending' } : {}) };
+    });
+    const { skills, problems } = skillsNow().scan();
+    return {
+      tools: written.llm.tools,
+      servers,
+      skills: skills.map(({ name, description, enabled, modelInvocable }) => ({
+        name,
+        description,
+        enabled,
+        modelInvocable,
+      })),
+      broken: problems
+        .filter((problem) => problem.skipped)
+        .map((problem) => ({ path: problem.path, problem: problemText(problem) })),
+      skillsOn: written.skills.enabled,
+      skillsDir: deps.paths.skillsDir,
+      canReveal: Boolean(deps.reveal),
+    };
+  }
+
+  function skillsNow() {
+    const config = parseConfig(readRaw(deps.paths.configFile)).skills;
+    return createYoyoSkills({ config: () => config, paths: deps.paths }).skills;
+  }
+
+  /** 关掉一个 Skill 或再打开，改的是 `skills.disabled`。 */
+  function toggleSkill(name: string, enabled: boolean): void {
+    const { disabled } = parseConfig(readRaw(deps.paths.configFile)).skills;
+    if (
+      !disabled.includes(name) &&
+      !skillsNow()
+        .scan()
+        .skills.some((skill) => skill.name === name)
+    ) {
+      throw new RequestError(`没有「${name}」这个 Skill`, 404);
+    }
+    const value = [...disabled.filter((item) => item !== name), ...(enabled ? [] : [name])];
+    recordEdit(editSettings(deps.paths.configFile, [{ path: 'skills.disabled', value }], 'web'));
+  }
+
+  function recordServer(what: string): void {
+    repos.activity.record({ type: 'config-edit', source: 'web', text: what });
   }
 
   async function status(): Promise<unknown> {
@@ -632,6 +704,33 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
         // 行为记录里有前后值，能撤销；密钥打码
         recordEdit(saveFields(deps.paths.configFile, fields as Record<string, unknown>, text(body, 'version')));
         return ok({ saved: true });
+      }
+      if (route === 'GET /api/abilities') return ok(abilities());
+      if (route === 'POST /api/mcp') {
+        const { name } = addServer(deps.paths.configFile, body);
+        recordServer(`加了 MCP ${name}`);
+        return ok({ added: name });
+      }
+      if (method === 'PATCH' && parts.length === 3 && parts[1] === 'mcp') {
+        const enabled = switchOf(body);
+        if (toggleServer(deps.paths.configFile, id, enabled)) recordServer(`${enabled ? '开了' : '停了'} MCP ${id}`);
+        return ok({ enabled });
+      }
+      if (method === 'DELETE' && parts.length === 3 && parts[1] === 'mcp') {
+        removeServer(deps.paths.configFile, id);
+        recordServer(`删了 MCP ${id}`);
+        return ok({ removed: id });
+      }
+      if (route === 'POST /api/skills/reveal') {
+        if (!deps.reveal) throw new RequestError('只有 macOS 上能在访达里显示', 503);
+        mkdirSync(deps.paths.skillsDir, { recursive: true, mode: 0o700 });
+        deps.reveal(deps.paths.skillsDir);
+        return ok({ revealed: deps.paths.skillsDir });
+      }
+      if (method === 'PATCH' && parts.length === 3 && parts[1] === 'skills') {
+        const enabled = switchOf(body);
+        toggleSkill(id, enabled);
+        return ok({ enabled });
       }
       if (route === 'POST /api/chat') return ok(await talk(body));
       if (route === 'POST /api/chat/stream') return talkStream(body);

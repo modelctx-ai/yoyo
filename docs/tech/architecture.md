@@ -103,7 +103,7 @@ flowchart TB
 | --- | --- |
 | `src/kernel` | 领域类型（`types.ts`）和纯函数：语气、时间、碎碎念让路、碎碎念间隔的档位和挑档（`pace.ts`）、气泡时长和记录类型。不做 IO |
 | `src/ports` | 外部能力的接口：`WhisperPacer`（说完一句以后隔多久说下一句）、`PetHost`（舞台加对话记忆、工作状态、菜单、气泡、对话渠道）、`Synthesizer`、`SpeechEnhancer`（语音的后处理：给定稿的回复加标记）、`AudioPlayer`、`Recorder`、`Transcriber`、`SfxPlayer`、`Clipboard`、`UrlOpener`（macOS 上还能在访达里显示）、`WebSearch`、`Repos`、`ArtifactFiles`（交付物的文件）、`Logger` |
-| `src/app/config.ts`、`paths.ts`、`log.ts`、`warnings.ts` | 配置结构（zod，缺省值都在这里，和旧版一样宽松：写错按缺省值）、所有读写位置（`YOYO_HOME`、`YOYO_CONFIG`、`YOYO_HOTKEY`、`YOYO_PLAY` 可换，`YOYO_APP` 指出所在的 yoyo.app）、日志、只去掉 node:sqlite 那条 ExperimentalWarning 的过滤 |
+| `src/app/config.ts`、`paths.ts`、`log.ts`、`warnings.ts`、`mcp-servers.ts` | 配置结构（zod，缺省值都在这里，和旧版一样宽松：写错按缺省值）、所有读写位置（`YOYO_HOME`、`YOYO_CONFIG`、`YOYO_HOTKEY`、`YOYO_PLAY` 可换，`YOYO_APP` 指出所在的 yoyo.app）、日志、只去掉 node:sqlite 那条 ExperimentalWarning 的过滤、加停删 MCP 服务器（工作台和命令行共用） |
 | `src/features` | 一个功能一个目录：`whisper`（预制台词和 3 小时窗口）、`weather`、`alarms`、`memes`、`contacts`、`clipboard`、`listen`（听写规则和确认页）、`search`（像不像提问）、`approvals`（批准请求的规则和文字）、`tasks`（子任务的规则：开、拆 todo、标状态、交文件、交结果，和给人、给模型看的文字；子 agent 类型）、`files`（读写文件能碰哪里） |
 | `src/brain` | ctx 接线：`context.ts`（会话、投影、旧库迁移、写入）、`sources.ts`、`memory.ts`（记忆：存储、来源、读到的日志、决策和提取模型）、`system-one.ts`（System One 模型怎么按配置造，记忆和间隔共用）、`pace.ts`（碎碎念的间隔：固定的和决策模型挑档的两种间隔员）、`prompts.ts`、`agents.ts`（各个 agent 的配置）、`compose.ts`（拼一轮的请求、经编排器跑、解析成台词）、`enhance.ts`（语音的后处理：给要念的回复加情绪标记）、`files.ts`（读、写、改文件三个工具）、`action.ts`（四个工具共用的动作和 `allow`、`ask`、`deny` 的接法）、`approvals.ts`（开关是 `ask` 时记批准请求）、`bash.ts`（跑命令的 `bash` 工具，经沙箱程序，见[读写文件和跑命令](files.md)）、`sandbox-check.ts`（真的跑几条命令，看沙箱拦不拦得住）、`harness.ts`（跑一轮的 harness，和给工作台流式回复取文字增量的 `tapDeltas`）、`model.ts`、`tools.ts`、`settings.ts`（yoyo 自己改配置的三个工具）、`skills.ts`（从哪些目录找 Skill、哪些关掉，见 [Skill](skills.md)）、`mcp.ts`、`sandbox.ts`（stdio 的 MCP 服务器和 `bash` 经沙箱程序启动）、`channel.ts` |
 | `src/adapters` | 端口的实现：`dsh-pet`（`patch.ts` 给打了补丁的桌宠排菜单）、`console`、`voice`（Fish Audio、afplay 和边收边播的 `play.swift`、ffmpeg、whisper.cpp、配音；没配语音、不是 macOS 时用 `silent.ts` 的静音实现）、`platform`（pbpaste、open、按键助手，别的系统用 `noop`）、`search`（anysearch） |
@@ -419,7 +419,7 @@ registry.addTool(
 
 ## 接一个 MCP 服务器
 
-只改 `config.json`，不改代码：
+在工作台的「能力」里加，或者改 `config.json`，不改代码：
 
 ```json
 {
@@ -434,9 +434,9 @@ registry.addTool(
 * 有 `command` 走 stdio（`args`、`env`、`cwd`），有 `url` 走 Streamable HTTP，`"type": "sse"` 走 SSE。
 * `include`、`exclude` 用服务器上的原名挑工具，`"enabled": false` 先不连。
 * 工具名加服务器前缀，例如 `notes__search_notes`。
-* 时限是 ctx-mcp 的：连接加列工具缺省等 15 秒（`timeoutMs`），一次工具调用缺省等 60 秒（`callTimeoutMs`），到点给模型一个错误结果；按服务器写这两项（毫秒，`0` 不限时）原样交给 ctx-mcp。工具说明、结果的上限（2000 字、10 万字、5 MiB）也是 ctx-mcp 的缺省，yoyo 不改。
-* 启动时连接，连不上只记一行「MCP notes 没连上：…」，其余照常；退出时关掉。
-* 用着的服务器自己断了（进程退出、连接断开）：ctx-mcp 撤掉它的工具，`connectMcp` 包了一层连接方式，看到 `onClose` 就记一行「MCP notes 断开了：…，5 秒后重连」，按 `RECONNECT_DELAYS_MS`（5 秒、30 秒、2 分钟、10 分钟、10 分钟）调 `hub.connect()`，连上了工具回到注册表；都没连上就记一行不再试。重连上一分钟之内又断的，接着上一次的次数往后排，免得一连上就崩的服务器被一直拉起来。关掉以后不再重连。子 agent 那份注册表是组装时从主注册表抄的，重连后工具名不变就照样能调，工具列表变了要重新组装才跟上。
+* 时限：连接加列工具缺省等 60 秒（`timeoutMs`，ctx-mcp 自己的缺省是 15 秒，`npx` 头一次下载不够），一次工具调用缺省等 60 秒（`callTimeoutMs`），到点给模型一个错误结果；按服务器写这两项（毫秒，`0` 不限时）原样交给 ctx-mcp。工具说明、结果的上限（2000 字、10 万字、5 MiB）也是 ctx-mcp 的缺省，yoyo 不改。
+* 启动时连接，`connectMcp` 先把 hub 登记到注册表再连，谁连上谁的工具进来。常驻进程不等（`waitMs: 0`）：以前要等最慢的一台，这段时间换配置的管理页打不开。命令行和 `--once` 最多等 15 秒。连不上只记一行「MCP notes 没连上：…」，其余照常；退出时关掉。
+* 用着的服务器自己断了（进程退出、连接断开）：ctx-mcp 撤掉它的工具，`connectMcp` 包了一层连接方式，看到 `onClose` 就记一行「MCP notes 断开了：…，5 秒后重连」，按 `RECONNECT_DELAYS_MS`（5 秒、30 秒、2 分钟、10 分钟、10 分钟）调 `hub.connect()`，连上了工具回到注册表；都没连上就记一行不再试。重连上一分钟之内又断的，接着上一次的次数往后排，免得一连上就崩的服务器被一直拉起来。关掉以后不再重连。子 agent 那份注册表也登记在 hub 上，晚连上的、重连的、列表变了的都跟着变。
 * ctx-mcp 的英文告警由 `mcpLogger` 换成一行中文（刷新工具列表失败、和已有的工具重名、收不进来、没关干净）；没连上、断开了由上面按状态记，不重复；认不出的原样记。[^mcp]
 * 每台服务器连接前才检查：没有 `command` 也没有 `url` 就记一行「MCP notes 的配置不对，要有 command 或 url，先跳过」；`type` 只认 `http`、`sse`，别的按缺省；其余字段写错当没写。
 
@@ -444,11 +444,12 @@ registry.addTool(
 
 用法和限制见[配置](../product/configuration.md#把-mcp-服务器关进沙箱)。这里写做法和理由。[^sandbox]
 
-* **只改启动命令**：`connectMcp` 先挑出写对的服务器，再由 `applySandbox` 把要包的（有 `command`、没写 `"sandbox": false`）改成 `{ command: <沙箱程序的绝对路径>, args: [<sandbox.command 其余的词>, '--settings', <文件>, '--', command, ...args] }`，`env`、`cwd`、`include` 等原样保留，再交给 ctx-mcp。思路同 via 的 ADR 0027：不依赖 `@anthropic-ai/sandbox-runtime`，不 `import` 它，`package.json` 不变；任何接受这条命令行的程序都能写进 `sandbox.command`。`brain/sandbox.ts` 是 yoyo 唯一知道 srt 设置形状的地方。
+* **只改启动命令**：`connectMcp` 先挑出写对的服务器，再由 `applySandbox` 把要包的改成 `{ command: <沙箱程序的绝对路径>, args: [<sandbox.command 其余的词>, '--settings', <文件>, '--', command, ...args] }`，`env`、`cwd`、`include` 等原样保留，再交给 ctx-mcp。思路同 via 的 ADR 0027：不依赖 `@anthropic-ai/sandbox-runtime`，不 `import` 它，`package.json` 不变；任何接受这条命令行的程序都能写进 `sandbox.command`。`brain/sandbox.ts` 是 yoyo 唯一知道 srt 设置形状的地方。
+* **每台自己说了算**（`sandboxGrant`）：`"sandbox"` 写 `false` 不包；写 `true` 或放行的对象就包，不看总开关；没写跟着 `sandbox.enabled`。「能力」和 `yoyo mcp add` 加的都写上这一项，以前的没写、总开关又缺省关着，行为不变。放行的域名和目录只并进这一台的设置，所以每台各一份设置文件。Linux 上 bubblewrap 绑不了不存在的目录，放行的目录先建好。
 * **只包服务器，不包 yoyo**：yoyo 自己要连模型和 Fish、写 `yoyo.db`、在 macOS 上放声音，放进沙箱就要把这些都写进策略；只包子进程，yoyo 留在外面，服务器也就碰不到 yoyo 的配置。和 via 不同，这里每台服务器一个常驻的 srt，进程活多久沙箱就活多久，调用不再经过 srt。
 * **设置文件**：用户的 `policy` 原样保留，`filesystem.denyWrite` 追加 `YOYO_HOME`、`config.json`（从源码运行时缺省在仓库根目录，不在 `YOYO_HOME` 里，所以单列；安装包放在 `YOYO_HOME` 里）和 `policy` 指向的文件，四个数组缺的补成空数组；不校验别的字段。按内容哈希写到 `YOYO_HOME/sandbox/settings-<16 位>.json`（目录 0700、文件 0600，`wx` 打开，已有就复用）。设置文件本身在 `denyWrite` 的 `YOYO_HOME` 里，服务器改不了。
 * **在连接之前找程序**：`sandbox.command` 的第一个词在 yoyo 进程的 PATH 上解析成绝对路径。ctx-mcp（`@ai-sdk/mcp` 的 stdio 传输）启动子进程时只带 `HOME`、`LOGNAME`、`PATH`、`SHELL`、`TERM`、`USER` 加上服务器的 `env`；服务器 `env` 里改了 `PATH` 也不影响找到 srt。srt 把收到的环境变量和 `cwd` 交给里面的进程（srt 0.0.81 实测）。
-* **失败关闭**：找不到程序、`policy` 文件读不出或不是 JSON 对象、设置文件写不下，记一行警告，要包的服务器从这次连接里去掉，不退回到不加沙箱；`url` 的和豁免的照常连。只在打开了且至少有一台要包时才找程序、写文件。srt 自己拒绝时，ctx-mcp 报这台服务器连接失败，按「没连上」记。
+* **失败关闭**：找不到程序、`policy` 文件读不出或不是 JSON 对象、设置文件写不下，记一行警告，要包的服务器从这次连接里去掉，不退回到不加沙箱；`url` 的和豁免的照常连。只有要包的才找程序、写文件。srt 自己拒绝时，ctx-mcp 报这台服务器连接失败，按「没连上」记。
 * **日志**：包了的服务器连上时记「MCP notes 已连上（在沙箱里），N 个工具」。
 * **`bash` 也用这一套**：命令行改写（`sandboxArgv`）、找程序（`findProgram`）、写设置文件（`writeSandboxSettings`）和 `sandbox.command`、`sandbox.policy` 都共用，但设置另拼一份（`bashSandboxSettings`），范围、网络和失败怎么办见[读写文件和跑命令](files.md#跑命令)。`sandbox.enabled` 只管 MCP 服务器。
 * **测试**：`brain/fixtures/fake-srt.mjs` 替 srt：把选项、命令、`cwd` 和设置文件内容记到 `FAKE_SRT_LOG`，再启动 `--` 后面的命令，透传 stdio 和退出码，什么也不限制。`mcp.test.ts` 用一个记录配置、再交给 ctx-mcp 真连接方式的 `connector`，经假 srt 真的启动 `where-server.mjs` 并调一次工具。真的 srt 不进自动测试。

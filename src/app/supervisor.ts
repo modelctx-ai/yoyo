@@ -85,7 +85,9 @@ export interface SuperviseOptions {
 /** 跑常驻进程，config.json 改了就换上新的。收到退出信号时由常驻循环自己退出进程。 */
 export async function supervise(config: Config, paths: Paths, options: SuperviseOptions = {}): Promise<void> {
   const logger = options.logger ?? consoleLogger;
-  const create = options.create ?? createApp;
+  const create =
+    options.create ??
+    ((next: Config, at: Paths, overrides: AppOverrides) => createApp(next, at, { ...overrides, mcpWaitMs: 0 }));
   const run = options.run ?? runDaemon;
   let current = config;
   let previous: Config | null = null;

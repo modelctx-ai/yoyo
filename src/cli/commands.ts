@@ -33,6 +33,7 @@ import {
   type EditResult,
 } from '../app/settings.ts';
 import { loadAgentProfiles } from '../app/agents.ts';
+import { addServer, listServers, removeServer, toggleServer } from '../app/mcp-servers.ts';
 import type { Paths } from '../app/paths.ts';
 import {
   checkUpdate,
@@ -168,6 +169,23 @@ const STEP_LABELS: Readonly<Record<TaskStep['kind'], string>> = {
   call: '调用',
   result: '结果',
 };
+
+function serverName(args: readonly string[]): string {
+  const [name] = args;
+  if (name === undefined) throw new Error('要给名字，yoyo mcp list 看有哪些');
+  return name;
+}
+
+function turnServer(env: CommandEnv, given: string | undefined, enabled: boolean): void {
+  const name = serverName(given === undefined ? [] : [given]);
+  if (!toggleServer(env.paths.configFile, name, enabled)) return env.out(`${name} 本来就${enabled ? '开' : '停'}着`);
+  recordServer(env, `${enabled ? '开了' : '停了'} MCP ${name}`);
+  env.out(`${enabled ? '开了' : '停了'} ${name}`);
+}
+
+function recordServer(env: CommandEnv, text: string): void {
+  env.repos().activity.record({ type: 'config-edit', source: 'cli', text });
+}
 
 function yoyoSkills(env: CommandEnv): YoyoSkills {
   return createYoyoSkills({ config: () => env.settings().skills, paths: env.paths });
@@ -1103,6 +1121,75 @@ export function buildDomains(env: CommandEnv): Domain[] {
           summary: '撤销最近一次逐项修改（工作台、命令行、yoyo 改的都算）',
           run() {
             env.out(editedLine(settingsAccess(env.paths.configFile, env.repos().activity).undo('cli')));
+          },
+        },
+      ],
+    },
+    {
+      name: 'mcp',
+      summary: 'yoyo 连的 MCP 服务器',
+      detail:
+        '改的是 config.json 的 mcpServers，常驻进程一两秒内换上。add 给一条命令（带空格要加引号）或一个网址，' +
+        '命令缺省关进沙箱，--domains、--write 放行能连的域名和能写的目录，逗号隔开；--no-sandbox 不进沙箱。' +
+        '要密钥的在工作台「能力」里加。连没连上看工作台或日志。',
+      verbs: [
+        {
+          name: 'list',
+          // 命令和网址里可能写着密钥，不开给 agent
+          summary: '列出配置里的每一台',
+          run() {
+            const servers = existsSync(env.paths.configFile) ? listServers(env.paths.configFile) : [];
+            for (const { name, target, enabled } of servers)
+              env.out(`${name}\t${enabled ? '开着' : '停着'}\t${target}`);
+            if (servers.length === 0) env.out('还没有 MCP 服务器');
+          },
+        },
+        {
+          name: 'add',
+          summary: '加一台',
+          usage: '<名字> <命令或网址>',
+          flags: ['domains', 'write', 'no-sandbox'],
+          run(flags, args) {
+            const [name, ...target] = args;
+            const split = (key: string) =>
+              (flagText(flags, key) ?? '')
+                .split(',')
+                .map((item) => item.trim())
+                .filter(Boolean);
+            const sandbox = flags['no-sandbox']
+              ? (false as const)
+              : { allowedDomains: split('domains'), allowWrite: split('write') };
+            const added = addServer(env.paths.configFile, { name, target: target.join(' '), sandbox });
+            recordServer(env, `加了 MCP ${added.name}`);
+            env.out(`加了 ${added.name}`);
+            if (!added.config.llm.tools) env.out('注意：llm.tools 关着，打开才会连');
+          },
+        },
+        {
+          name: 'on',
+          summary: '开一台停着的',
+          usage: '<名字>',
+          run(_flags, args) {
+            turnServer(env, args[0], true);
+          },
+        },
+        {
+          name: 'off',
+          summary: '停一台，配置留着',
+          usage: '<名字>',
+          run(_flags, args) {
+            turnServer(env, args[0], false);
+          },
+        },
+        {
+          name: 'rm',
+          summary: '删一台，连同它的密钥',
+          usage: '<名字>',
+          run(_flags, args) {
+            const name = serverName(args);
+            removeServer(env.paths.configFile, name);
+            recordServer(env, `删了 MCP ${name}`);
+            env.out(`删了 ${name}`);
           },
         },
       ],
