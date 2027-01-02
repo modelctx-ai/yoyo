@@ -264,7 +264,8 @@ queued ──开始做──▶ running ──task_ask──▶ waiting ──ta
 | `yoyo task answer <编号> <回答…>`             | 回答在等回答的子任务（子 agent 做到一半问的），它排队接着做；改东西，不开给 agent |
 | `yoyo task cancel <编号>`                     | 取消（排队、在做、等回答的都行）                           |
 | `yoyo approval list`、`show <编号>`            | 要批准的事（读写文件、跑命令的开关写成 `ask`）：等批准的在前、完整参数；给 agent 用 |
-| `yoyo approval approve <编号>`、`deny <编号>`  | 批准或拒绝；批准了常驻进程照做。改东西，不开给 agent       |
+| `yoyo approval approve <编号>`、`deny <编号>`  | 批准或拒绝；批准了常驻进程照做，`--always` 同类的以后都行。改东西，不开给 agent       |
+| `yoyo approval grants`、`revoke <编号>` | 看、收回「以后都行」；收回不开给 agent |
 | `yoyo artifact list [--task <编号>]`           | 交付物：编号、子任务、大小、类型、文件名                   |
 | `yoyo artifact show <编号>`                    | 文本的打出内容，别的打出类型和位置                         |
 | `yoyo artifact rm <编号>`                      | 删一个，文件和记录一起删                                   |

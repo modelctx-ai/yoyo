@@ -69,6 +69,7 @@ import {
   approvalRow,
   decideApproval,
 } from '../features/approvals/approvals.ts';
+import { approveAlways, forgetServerGrants, revokeGrant } from '../features/approvals/grants.ts';
 import { QUESTION_TOOL } from '../features/approvals/questions.ts';
 import { addContact } from '../features/contacts/contacts.ts';
 import type { AgentProfile } from '../features/tasks/agents.ts';
@@ -941,11 +942,17 @@ export function buildDomains(env: CommandEnv): Domain[] {
         },
         {
           name: 'approve',
-          summary: '批准：常驻进程照原参数做一次，结果回到 yoyo 那里（先 show 看看要做什么）',
-          usage: '<编号>',
-          run(_flags, args) {
+          summary: '批准：常驻进程照原参数做一次，结果回到 yoyo 那里（先 show 看看要做什么）；--always 同类的以后都行',
+          usage: '<编号> [--always]',
+          flags: ['always'],
+          run(flags, args) {
             const { id, tool } = approvalOf(env, args);
             if (tool === QUESTION_TOOL) throw new Error(`#${id} 是要你填的，用 yoyo approval answer ${id} 键=值 …`);
+            if (flags['always'] !== undefined) {
+              const { approval, grant } = guard(() => approveAlways(env.repos(), id, env.now(), 'cli'));
+              env.out(`批准了 #${approval.id}「${approval.summary}」，以后${grant.label}都行`);
+              return;
+            }
             const item = guard(() => decideApproval(env.repos(), id, 'approved', env.now(), 'cli'));
             env.out(`批准了 #${item.id}「${item.summary}」，常驻进程在跑就会照做`);
           },
@@ -976,6 +983,25 @@ export function buildDomains(env: CommandEnv): Domain[] {
             const id = approvalOf(env, args).id;
             const item = guard(() => decideApproval(env.repos(), id, 'denied', env.now(), 'cli'));
             env.out(`拒绝了 #${item.id}「${item.summary}」`);
+          },
+        },
+        {
+          name: 'grants',
+          summary: '说过「以后都行」的有哪些',
+          agent: true,
+          run() {
+            const grants = env.repos().approvalGrants.list();
+            if (grants.length === 0) return env.out('没有说过「以后都行」的');
+            for (const grant of grants) env.out(`${grant.id}\t${grant.label}`);
+          },
+        },
+        {
+          name: 'revoke',
+          summary: '收回一条「以后都行」，以后又先问（编号见 approval grants）',
+          usage: '<编号>',
+          run(_flags, args) {
+            const grant = guard(() => revokeGrant(env.repos(), Number(args[0]), 'cli'));
+            env.out(`收回了「${grant.label}」，以后又先问你`);
           },
         },
       ],
@@ -1213,6 +1239,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
             const [name = '', tool = '', permission = ''] = args;
             const changed = permitTool(env.paths.configFile, name, tool, permission);
             if (changed) recordServer(env, `MCP ${name} 的 ${tool} 改成 ${permission}`);
+            forgetServerGrants(env.repos(), name, tool);
             env.out(changed ? `${name} 的 ${tool} 改成 ${permission}` : '本来就是这样');
           },
         },
@@ -1224,6 +1251,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
             const name = serverName(args);
             removeServer(env.paths.configFile, name);
             forgetLogin(env.paths.mcpLoginsFile, name);
+            forgetServerGrants(env.repos(), name);
             recordServer(env, `删了 MCP ${name}`);
             env.out(`删了 ${name}`);
           },

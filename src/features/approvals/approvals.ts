@@ -6,7 +6,7 @@
  * 批准只是放行：照原参数做一次，做之前范围规则还会再查一遍，批准不能扩大范围。
  */
 import { TONE_CUES, toneForHour } from '../../kernel/tone.ts';
-import type { Approval, ApprovalState, Line } from '../../kernel/types.ts';
+import type { Approval, ApprovalScope, ApprovalState, Line } from '../../kernel/types.ts';
 import type { Repos } from '../../ports/index.ts';
 import { isQuestion, questionLines, questionOf, readAnswers } from './questions.ts';
 
@@ -51,6 +51,8 @@ export interface NewApproval {
   readonly input: unknown;
   readonly task: number | null;
   readonly runId?: string | undefined;
+  /** 能「以后都行」的是哪一类；不给就只能批这一次。 */
+  readonly scope?: ApprovalScope | undefined;
 }
 
 /** 谁要的：主线程那一轮，或者哪个子任务。 */
@@ -68,6 +70,7 @@ export function requestApproval(repos: ApprovalRepos, input: NewApproval, now: D
       input: JSON.stringify(input.input),
       task: input.task,
       runId: input.runId ?? null,
+      scope: input.scope,
     },
     now.getTime(),
   );

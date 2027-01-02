@@ -99,6 +99,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .apv-head .what { flex: 1; min-width: 0; font-weight: 600; word-break: break-word; }
 .apv-head .side-note { flex: none; padding-top: 3px; }
 .apv .acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.apv .acts .always { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apv .param { display: flex; flex-direction: column; gap: 4px; }
 .apv .param .k { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 1px; }
 .apv .preview { margin: 0; }
@@ -536,6 +537,7 @@ var inApp = false;
 var taskIndex = {};
 /** 待批准：最近一次取回来的列表、按编号的摘要、展开了哪几条、取回来的完整参数 */
 var approvalList = [];
+var grantList = [];
 var approvalIndex = {};
 var approvalOpen = {};
 var approvalDetails = {};
@@ -817,7 +819,7 @@ var TRAIL = {
   "listen-request": "听一句", "search": "搜索", "schedule-add": "加日程", "schedule-remove": "删日程", "schedule-edit": "改日程", "schedule-pause": "暂停日程", "schedule-resume": "恢复日程",
   "contact-add": "加联系人", "contact-remove": "删联系人", "memory-forget": "忘掉一件事", "memory-retire": "退役一条规矩",
   "memory-core-edit": "改画像", "memory-consolidate": "整理记忆", "config-edit": "改配置", "config-switch": "改开关", "config-fields": "改常用设置",
-  "approval-ask": "要你批准", "approval-approve": "批准了", "approval-deny": "拒绝了", "approval-expire": "批准过期", "approval-run": "照做了",
+  "approval-ask": "要你批准", "approval-approve": "批准了", "approval-deny": "拒绝了", "approval-expire": "批准过期", "approval-run": "照做了", "approval-grant": "以后都行", "approval-revoke": "收回「以后都行」", "approval-auto": "答应过，直接做",
   "task-ask": "子任务提问", "task-answer": "回答了子任务", "delay": "让路", "pace": "定了间隔", "clipboard": "读粘贴板", "tool-call": "用工具", "send": "发消息", "remind": "提醒",
 };
 
@@ -1446,8 +1448,10 @@ function sizeLabel(bytes) {
 
 /** 取回批准请求的列表：更新侧栏的个数和对话里卡片的状态，在「待批准」页就重画 */
 function loadApprovals() {
-  return api("GET", "/api/approvals").then(function (list) {
+  return Promise.all([api("GET", "/api/approvals"), api("GET", "/api/grants")]).then(function (got) {
+    var list = got[0];
     approvalList = list;
+    grantList = got[1];
     approvalIndex = {};
     list.forEach(function (item) { approvalIndex[item.id] = item; });
     var waiting = list.filter(function (item) { return item.state === "pending"; }).length;
@@ -1486,7 +1490,7 @@ function decide(item, verdict, button, other, body) {
   other.disabled = true;
   api("POST", "/api/approvals/" + item.id + "/" + verdict, body || {}).then(function () {
     if (item.question) toast(verdict === "approve" ? "交过去了，接着做" : "告诉它你不填");
-    else toast(verdict === "approve" ? "批准了，yoyo 马上照做" : "拒绝了，不做");
+    else toast(verdict !== "approve" ? "拒绝了，不做" : body && body.always ? "批准了，以后同类的不再问" : "批准了，yoyo 马上照做");
     reloadApprovals();
   }, function (error) {
     button.disabled = false;
@@ -1585,7 +1589,13 @@ function approvalCard(item, redraw) {
     var approve = h("button", { class: "primary", type: "button", text: "批准" });
     deny.addEventListener("click", function () { decide(item, "deny", deny, approve); });
     approve.addEventListener("click", function () { decide(item, "approve", approve, deny); });
-    acts.push(deny, approve);
+    acts.push(deny);
+    if (item.always) {
+      var always = h("button", { class: "plain always", type: "button", text: "以后" + item.always + "都行", title: item.always });
+      always.addEventListener("click", function () { decide(item, "approve", always, approve, { always: true }); });
+      acts.push(always);
+    }
+    acts.push(approve);
   }
   if (open) {
     var detail = approvalDetails[item.id];
@@ -1614,6 +1624,15 @@ function renderApprovals() {
     pending.forEach(function (item) { nodes.push(approvalCard(item, renderApprovals)); });
   } else {
     nodes.push(card([labelRow("等你处理"), h("div", { class: "empty", text: "没有要批准的。config.json 里 files.read、write、edit、bash 写成 ask，yoyo 想动手时就会停在这里等你点头。" })]));
+  }
+  if (grantList.length) {
+    nodes.push(card([labelRow("以后都行的")].concat(grantList.map(function (grant) {
+      var revoke = h("button", { class: "plain mini", type: "button", text: "收回", "aria-label": "收回：" + grant.label, onclick: function () {
+        revoke.disabled = true;
+        api("DELETE", "/api/grants/" + grant.id).then(function () { toast("收回了，以后又先问你"); reloadApprovals(); }, function (error) { revoke.disabled = false; fail(error); });
+      } });
+      return h("div", { class: "row" }, [h("span", { class: "main", text: grant.label }), revoke]);
+    }))));
   }
   if (settled.length) {
     nodes.push(labelRow("最近处理过的", settled.length + " 件"));

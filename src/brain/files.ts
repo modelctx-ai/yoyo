@@ -15,7 +15,9 @@ import { z } from 'zod';
 
 import type { FilesConfig } from '../app/config.ts';
 import type { Paths } from '../app/paths.ts';
+import { folderScope } from '../features/approvals/grants.ts';
 import { checkAccess, inside, type FileMode, type FileRules } from '../features/files/access.ts';
+import type { ApprovalScope } from '../kernel/types.ts';
 import type { Repos } from '../ports/index.ts';
 import { FileError, addGated, answered, defineAction, type AskDeps } from './action.ts';
 
@@ -186,6 +188,8 @@ function linesOf(content: string): number {
 
 export function addFileTools(registry: LocalToolRegistry, deps: FileToolDeps): void {
   const { access, repos, allow } = deps;
+  const folderOf = (kind: 'read' | 'write', folder: string): ApprovalScope =>
+    folderScope(kind, folder, folder === access.workspace ? '工作区' : access.show(folder));
   const where = `工作区是 ${access.workspace}，相对路径从这里算起`;
 
   const readSchema = z.object({
@@ -218,6 +222,10 @@ export function addFileTools(registry: LocalToolRegistry, deps: FileToolDeps): v
           if (binary(bytes)) return `二进制文件（${sizeOf(size)}），读不了内容`;
           return readLines(bytes.toString('utf8'), input.offset, input.limit);
         }),
+      (input) => {
+        const path = access.resolve(input.path, 'read');
+        return folderOf('read', statSync(path).isDirectory() ? path : dirname(path));
+      },
     ),
   });
 
@@ -251,6 +259,7 @@ export function addFileTools(registry: LocalToolRegistry, deps: FileToolDeps): v
           repos.activity.record({ type: 'file-write', path: shown, size: bytes.length });
           return `写好了：${shown}（${linesOf(input.content)} 行，${sizeOf(bytes.length)}）`;
         }),
+      (input) => folderOf('write', dirname(access.resolve(input.path, 'write'))),
     ),
   });
 
@@ -296,6 +305,7 @@ export function addFileTools(registry: LocalToolRegistry, deps: FileToolDeps): v
           repos.activity.record({ type: 'file-edit', path: shown, count: plan.changed });
           return `改好了：${shown}，换了 ${plan.changed} 处`;
         }),
+      (input) => folderOf('write', dirname(access.resolve(input.path, 'write'))),
     ),
   });
 }

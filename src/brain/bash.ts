@@ -16,6 +16,7 @@ import { z } from 'zod';
 import type { FilesConfig, SandboxConfig } from '../app/config.ts';
 import { errorText } from '../app/log.ts';
 import type { Paths } from '../app/paths.ts';
+import { commandScope } from '../features/approvals/grants.ts';
 import { inside } from '../features/files/access.ts';
 import type { Logger, Repos } from '../ports/index.ts';
 import { FileError, addGated, defineAction, type AskDeps } from './action.ts';
@@ -323,6 +324,7 @@ export function addBashTool(registry: LocalToolRegistry, deps: BashToolDeps): vo
         });
         return bashAnswer(run, seconds, clamped ? `\n（timeout 超过上限，按 ${max} 秒算）` : '');
       },
+      (input) => commandScope(input.command),
     ),
   });
 }

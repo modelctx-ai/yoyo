@@ -75,6 +75,7 @@ yoyo 还能跑命令：「用 python 把这份数据画成一张图」「数一�
 `files.read`、`files.write`、`files.edit`、`files.bash` 写成 `ask`（见[每次先问你](configuration.md#每次先问你)），yoyo 想读、写、改文件或跑命令时不会马上做，先在工作台里记一条等你批准，并告诉你一声（「周报写好了，要你在工作台里批一下我才能写」）。MCP 的工具在「能力」里一个个定，新加的服务器除了只读的缺省都先问。
 
 * **在哪批**：工作台侧栏的「待批准」，旁边的数字是还在等的件数。每条写着要做什么，点「看完整参数」展开：写的内容、改的原文和新文、整条命令。点「批准」，yoyo 马上照做一次，结果回到和 yoyo 的对话里，她会告诉你做成没有；点「拒绝」就不做，她也会说一声，不会自己再试。
+* **以后都行**：同一类事不想一次次批，点「以后……都行」，按钮上写着这一类是什么：读写文件按目录（「以后写和改 notes 里的都行」，子目录也算），命令按程序（「以后跑 git status 命令都行」），MCP 按哪台的哪个工具。点了这一件照做，同类里正在等的一起批准，以后同类的直接做、记进轨迹。答应过的都列在同一页的「以后都行的」里，点「收回」马上又先问你。
 * **要你填的**：MCP 服务器做到一半缺东西，会在同一页放一张表单，写着是哪台服务器要的。填完点「交给它」，它接着做，可能还会再问一轮；点「不填」它就知道你不给。要填密码、卡号这类东西的别填，正经的服务器不会这样要。yoyo 重启或那台断开，没填的就作废，让 yoyo 再做一遍。
 * **命令行**：`pnpm yoyo approval list` 看等着的和最近处理过的，`approval show 3` 看完整参数，`approval approve 3`、`approval deny 3`；要你填的用 `approval answer 3 人数=2`。
 * **子任务要的**：子任务停在「等回答」，对话里是一张「要你批准」的卡片，子任务详情最上面也列着，批准或拒绝完它接着做；一个子任务同时要几件，都有了结论它才接着做。
@@ -189,6 +190,9 @@ pnpm yoyo task cancel 3
 pnpm yoyo approval list              # 要你批准的事（读写文件、跑命令开关写成 ask 的）
 pnpm yoyo approval show 3            # 完整参数：写的内容、改的原文和新文、命令
 pnpm yoyo approval approve 3         # 批准：常驻进程照做一次
+pnpm yoyo approval approve 3 --always # 批准，同类的以后都行
+pnpm yoyo approval grants            # 答应过哪些「以后都行」
+pnpm yoyo approval revoke 2          # 收回一条，以后又先问
 pnpm yoyo approval deny 3            # 拒绝
 pnpm yoyo artifact list --task 3     # 子任务 3 交的文件
 pnpm yoyo artifact show 5            # 打出文本交付物的内容

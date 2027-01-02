@@ -94,6 +94,7 @@ export function addSettingsTools(registry: LocalToolRegistry, deps: SettingsTool
         return `把 ${input.path} 从 ${JSON.stringify(before)} 改成 ${JSON.stringify(input.value)}`;
       },
       (input) => answered(() => told(() => editedText(deps.edit(input.path, input.value), '改好了'))),
+      (input) => ({ key: `setting:${input.path}`, label: `改 ${input.path} 这一项` }),
     ),
   });
 
