@@ -1,9 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
-import type { Logger as CtxLogger, ToolRegistry } from '@modelctx-ai/ctx';
+import { errorOutput, type JsonValue, type Logger as CtxLogger, type ToolRegistry } from '@modelctx-ai/ctx';
 import {
   connectorFor,
   createMcpHub,
+  namespaced,
   type McpConnector,
   type McpHub,
   type McpServerConfig,
@@ -12,7 +13,18 @@ import {
 
 import type { McpServersConfig, SandboxConfig } from '../app/config.ts';
 import { errorText } from '../app/log.ts';
+import { ApprovalError } from '../features/approvals/approvals.ts';
+import { TaskError } from '../features/tasks/tasks.ts';
 import type { Logger } from '../ports/index.ts';
+import type { Action, ApprovalGate } from './action.ts';
+import {
+  callSummary,
+  gatedDefinition,
+  gatedRegistry,
+  mcpPermission,
+  outputText,
+  type McpPermission,
+} from './mcp-permissions.ts';
 import { prepareSandbox, sandboxGrant, sandboxed, type PrepareSandboxOptions } from './sandbox.ts';
 
 export interface McpSandboxOptions extends PrepareSandboxOptions {
@@ -24,6 +36,10 @@ export interface ConnectMcpOptions {
   readonly connector?: McpConnector;
   /** `sandbox` 配置和 yoyo 自己的位置（`YOYO_HOME`、`config.json`）。不给或没打开就不加沙箱。 */
   readonly sandbox?: McpSandboxOptions;
+  /** 现在的 `mcpServers`：工具的开关每次都从这里读，改了不用重连。不给就按连接时的。 */
+  readonly current?: () => McpServersConfig;
+  /** 开关是 `ask` 的工具调了，交给它记批准请求；不给就只拒绝。 */
+  readonly gate?: ApprovalGate;
   /** 测试用：断开以后每次重连前等多久，毫秒；缺省 `RECONNECT_DELAYS_MS`。 */
   readonly reconnectDelaysMs?: readonly number[];
   /** 最多等这么久就返回，没连上的在后台接着连，连上了工具自己进注册表。缺省 `CONNECT_WAIT_MS`，0 是不等。 */
@@ -203,11 +219,18 @@ function waitText(ms: number): string {
   return ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} 分钟` : `${Math.max(1, Math.round(ms / 1000))} 秒`;
 }
 
+export interface McpToolState {
+  /** 服务器上的原名。 */
+  readonly name: string;
+  /** 服务器自己说它只读。 */
+  readonly readOnly: boolean;
+}
+
 /** 一台服务器现在怎么样，给工作台看。写错的、沙箱不成没启动的也在里面。 */
 export interface McpServerState {
   readonly name: string;
   readonly state: 'connected' | 'connecting' | 'failed' | 'disabled';
-  readonly tools: readonly string[];
+  readonly tools: readonly McpToolState[];
   /** 没连上的原因。 */
   readonly error?: string;
   /** 在沙箱里。 */
@@ -217,6 +240,12 @@ export interface McpServerState {
 export interface YoyoMcp extends McpHub {
   /** 配置里的每一台，按写的顺序。 */
   states(): McpServerState[];
+  /** 工具现在怎么给；不是 MCP 的、没连着的是 null。 */
+  permission(tool: string): McpPermission | null;
+  /** 主人批准以后照做的动作；不是哪台服务器的工具就没有。刚重启还没连上的，做的时候等它连。 */
+  action(tool: string): Action | undefined;
+  /** 开关改了：把写过的注册表按新的重写一遍，不重连。 */
+  repermit(): void;
 }
 
 /**
@@ -288,7 +317,39 @@ export async function connectMcp(
     connector,
     timeoutMs: CONNECT_TIMEOUT_MS,
   });
-  hub.registerInto(registry);
+  const current = options.current ?? (() => servers);
+
+  /** 一个工具的原名、哪台的、是不是只读。原名和注解是 `@ai-sdk/mcp` 记在 `metadata` 里的。 */
+  function toolOf(name: string, server: string, tools = hub.toolSet()): McpToolState {
+    const tool: unknown = tools[name];
+    const metadata = isRecord(tool) && isRecord(tool['metadata']) ? tool['metadata'] : {};
+    const original = metadata['toolName'];
+    const annotations = isRecord(metadata['annotations']) ? metadata['annotations'] : {};
+    return {
+      name: typeof original === 'string' ? original : name.slice(namespaced(server, '').length),
+      readOnly: annotations['readOnlyHint'] === true,
+    };
+  }
+
+  function ownerOf(name: string): string | undefined {
+    return hub.status().find((status) => status.state === 'connected' && status.tools.includes(name))?.name;
+  }
+
+  function permission(name: string): McpPermission | null {
+    const server = ownerOf(name);
+    if (server === undefined) return null;
+    const tool = toolOf(name, server);
+    return mcpPermission(current()[server], tool.name, tool.readOnly);
+  }
+
+  const views = new Map<ToolRegistry, ToolRegistry>();
+  function registerInto(target: ToolRegistry): number {
+    const view = views.get(target) ?? gatedRegistry(target, (name) => permission(name) ?? 'deny');
+    views.set(target, view);
+    return hub.registerInto(view);
+  }
+
+  registerInto(registry);
   const connected = (async () => {
     for (const status of await hub.connect()) {
       if (closing) return;
@@ -312,13 +373,57 @@ export async function connectMcp(
   };
   return {
     ...hub,
+    registerInto,
+    permission,
+    repermit() {
+      for (const view of views.values()) hub.registerInto(view);
+    },
+    async tools() {
+      return (await hub.tools()).flatMap((item) => gatedDefinition(item, permission(item.name) ?? 'deny') ?? []);
+    },
+    async execute(call, context) {
+      const how = permission(call.name);
+      if (how === 'deny') return errorOutput('主人关掉了这个工具，没有做。');
+      if (how !== 'ask') return hub.execute(call, context);
+      if (!options.gate) return errorOutput('这个工具要主人批准，这里没法批准，没有做。');
+      const server = ownerOf(call.name)!;
+      const summary = callSummary(server, toolOf(call.name, server).name, call.input);
+      try {
+        const { session, runId } = context;
+        return {
+          type: 'text',
+          text: options.gate.request({ tool: call.name, input: call.input, summary, session, runId }),
+        };
+      } catch (error) {
+        if (error instanceof TaskError || error instanceof ApprovalError) return errorOutput(error.message);
+        throw error;
+      }
+    },
+    action(name) {
+      const server = Object.keys(valid)
+        .filter((key) => name.startsWith(namespaced(key, '')))
+        .toSorted((a, b) => b.length - a.length)[0];
+      if (server === undefined) return undefined;
+      return {
+        summarize: (raw) => callSummary(server, name.slice(namespaced(server, '').length), raw),
+        async perform(raw, signal) {
+          // 批准以后 yoyo 正好重启：等第一次连完再做
+          await connected;
+          if (permission(name) === 'deny') return '没做成：这个工具后来关掉了';
+          const call = { id: `approval-${name}`, name, input: raw as JsonValue };
+          return outputText(await hub.execute(call, { session: 'approval', ...(signal ? { signal } : {}) }));
+        },
+      };
+    },
     states() {
+      const all = hub.toolSet();
       const live = new Map(hub.status().map((status) => [status.name, status]));
       return Object.keys(servers).map((name) => {
         const status = live.get(name);
         const at = { name, boxed: boxed.has(name) };
         if (written[name]?.enabled === false) return { ...at, state: 'disabled', tools: [] };
-        if (status?.state === 'connected') return { ...at, state: 'connected', tools: status.tools };
+        if (status?.state === 'connected')
+          return { ...at, state: 'connected', tools: status.tools.map((tool) => toolOf(tool, name, all)) };
         const problem = blocked.get(name) ?? (written[name] ? undefined : '要有 command 或 url');
         const error = status?.state === 'failed' ? reasonText(status.error) : problem;
         return { ...at, tools: [], ...(error ? { state: 'failed', error } : { state: 'connecting' }) };

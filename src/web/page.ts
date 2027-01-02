@@ -196,6 +196,10 @@ form.inline input[name="title"], form.inline input[name="name"], form.inline inp
 .ability .note.cmd { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .ability .note.bad { color: var(--danger); }
 .ability.off .name { color: var(--muted); }
+.ability .tools { flex-basis: 100%; margin-top: 4px; }
+.ability .tools label { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 13px; }
+.ability .tools span { min-width: 0; word-break: break-word; }
+.ability .tools select { flex: none; width: auto; padding: 4px 8px; font-size: 13px; }
 .panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 0 4px; }
 .panel-head h2 { font-size: 15px; margin: 0 auto 0 0; }
 .serverform { padding: 8px 0 16px; border: 0; max-width: none; }
@@ -907,16 +911,38 @@ function toggleButton(label, path, enabled, done) {
   return button;
 }
 
+var PERMITS = [["allow", "直接用"], ["ask", "先问我"], ["deny", "不给"]];
+/** 展开着工具的那几台 */
+var serverOpen = {};
+
+/** 一台的工具，一行一个，右边选怎么给 */
+function toolList(server, path) {
+  return h("div", { class: "tools" }, server.tools.map(function (tool) {
+    var pick = choices(h("select", { "aria-label": tool.name }), PERMITS, tool.permission);
+    pick.addEventListener("change", function () {
+      pick.disabled = true;
+      api("PATCH", path, { tool: tool.name, permission: pick.value }).catch(fail).finally(function () { views.abilities.load().catch(fail); });
+    });
+    return h("label", null, [h("span", { text: tool.name }), pick]);
+  }));
+}
+
 function serverRow(server) {
   var path = "/api/mcp/" + encodeURIComponent(server.name);
   var off = server.state === "disabled";
   var tags = [];
-  if (server.state === "connected") tags.push(h("span", { class: "tag on", text: "连上了 · " + server.tools.length + " 个工具", title: server.tools.join("\n") }));
+  var tools = server.state === "connected" ? server.tools : [];
+  var open = Boolean(serverOpen[server.name]) && tools.length > 0;
+  if (server.state === "connected") tags.push(h("span", { class: "tag on", text: "连上了" }));
   if (server.state === "failed") tags.push(h("span", { class: "tag fix", text: "没连上" }));
   if (server.state === "pending") tags.push(h("span", { class: "tag", text: "在连" }));
   if (off) tags.push(h("span", { class: "tag", text: "停着" }));
   if (server.boxed) tags.push(h("span", { class: "tag work", text: "在沙箱里" }));
   return ability(server.name, tags, [
+    tools.length ? h("button", { class: "plain mini", type: "button", "aria-expanded": String(open), text: tools.length + " 个工具", onclick: function () {
+      serverOpen[server.name] = !open;
+      views.abilities.load().catch(fail);
+    } }) : null,
     off ? toggleButton("开", path, true, "开了，在连") : toggleButton("停", path, false, "停了"),
     h("button", { class: "danger", type: "button", text: "删除", onclick: confirmThen("删掉「" + server.name + "」？它的密钥也一起删。", function () {
       api("DELETE", path).then(function () { views.abilities.load().catch(fail); }, fail);
@@ -924,6 +950,7 @@ function serverRow(server) {
   ], [
     h("div", { class: "note cmd", text: server.target }),
     server.error ? h("div", { class: "note bad", text: server.error }) : null,
+    open ? toolList(server, path) : null,
   ], off);
 }
 
@@ -1102,7 +1129,7 @@ var views = {
     // 先拿子任务：对话里派出去的那张卡片要显示进度
     return Promise.all([Promise.all([loadTasks().catch(function () {}), loadApprovals().catch(function () {})]).then(function () { return loadThread(false); }), loadStatus()]);
   } },
-  approvals: { title: "待批准", sub: "yoyo 想做、要你点头的事：读写文件、跑命令", load: function () {
+  approvals: { title: "待批准", sub: "yoyo 想做、要你点头的事：读写文件、跑命令、用 MCP 工具", load: function () {
     return loadApprovals();
   } },
   task: { title: "子任务", sub: "yoyo 派到后台的事", load: function () {
@@ -1739,7 +1766,8 @@ document.addEventListener("DOMContentLoaded", function () {
     // 开着的子任务有 SSE 接着推，没连上（断了、还没连）才轮询
     if (current === "task" && !taskStream.alive) views.task.load().catch(function () {});
     // 刚加的服务器连没连上、刚放进去的 Skill，自己会出现
-    if (current === "abilities") views.abilities.load().catch(function () {});
+    // 正在挑的下拉别给重画掉
+    if (current === "abilities" && !document.activeElement.matches("#server-list select")) views.abilities.load().catch(function () {});
     if (current === "chat" || current === "task") loadTasks().catch(function () {});
     loadApprovals().catch(function () {});
   }, 4000);

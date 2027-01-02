@@ -552,6 +552,16 @@ function settingOf(leaf: string): SettingPath | null {
   return SETTING_PATHS.find((path) => leaf === path || leaf.startsWith(`${path}.`)) ?? null;
 }
 
+/** 去掉每台 MCP 服务器的 `permissions`，别的原样。 */
+export function withoutPermissions(config: Config): Config {
+  const servers = Object.entries(config.mcpServers).map(([name, server]) => {
+    if (!isPlain(server)) return [name, server] as const;
+    const { permissions: _gone, ...rest } = server;
+    return [name, rest] as const;
+  });
+  return { ...config, mcpServers: Object.fromEntries(servers) };
+}
+
 /**
  * 新旧两份配置差在哪、怎么换上：变了的全在表里而且都是就地生效的，才算 `live`；
  * 有一项不在表里（手改了 `mcpServers` 之类）就按重建算：漏登记最多多重建一次，不会该重建的没重建。
@@ -559,7 +569,10 @@ function settingOf(leaf: string): SettingPath | null {
 export function classify(prev: Config, next: Config): ConfigChange {
   const paths = changedPaths(prev, next);
   if (paths.length === 0) return { kind: 'none' };
+  // MCP 工具的开关每次调用都读现在的，不用重连
+  const rest = new Set(changedPaths(withoutPermissions(prev), withoutPermissions(next)));
   const live = paths.every((leaf) => {
+    if (!rest.has(leaf)) return true;
     const path = settingOf(leaf);
     return path !== null && SETTINGS[path].apply === 'live';
   });

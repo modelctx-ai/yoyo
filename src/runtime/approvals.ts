@@ -34,7 +34,7 @@ export interface ApprovalRunnerDeps {
   readonly repos: Pick<Repos, 'approvals' | 'agentTasks' | 'activity'>;
   readonly logger: Logger;
   /** 批准以后照做：工具名到动作。 */
-  readonly actions: ActionTable;
+  readonly actions: Pick<ActionTable, 'get'>;
   /** 主线程的上下文：主线程要的那条，结果写回这里。 */
   readonly main: Pick<Context, 'append'>;
   /** 主线程要的那条，结果写回主会话以后叫一声：编排器据此叫醒主线程转告主人。 */

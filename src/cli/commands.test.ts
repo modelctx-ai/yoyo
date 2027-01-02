@@ -111,6 +111,9 @@ describe('commands', () => {
     await run('mcp', 'add', 'free', 'via serve', '--no-sandbox');
     await assert.rejects(run('mcp', 'add', 'web', 'x'), /已经有一台叫 web 的/);
     await assert.rejects(run('mcp', 'add', 'a b', 'x'), /名字只能用/);
+    assert.deepEqual(await run('mcp', 'permit', 'notes', 'send', 'allow'), ['notes 的 send 改成 allow']);
+    assert.deepEqual(await run('mcp', 'permit', 'notes', 'send', 'allow'), ['本来就是这样']);
+    await assert.rejects(run('mcp', 'permit', 'notes', 'send', 'maybe'), /只能是 allow/);
     assert.deepEqual(await run('mcp', 'off', 'old'), ['停了 old']);
     assert.deepEqual(await run('mcp', 'off', 'old'), ['old 本来就停着']);
     assert.deepEqual(written(), {
@@ -119,9 +122,10 @@ describe('commands', () => {
         command: 'npx',
         args: ['-y', 'notes-mcp'],
         sandbox: { allowedDomains: ['a.com', 'b.com'], allowWrite: [] },
+        permissions: { '*': 'auto', send: 'allow' },
       },
-      web: { url: 'https://mcp.example/mcp' },
-      free: { command: 'via', args: ['serve'], sandbox: false },
+      web: { url: 'https://mcp.example/mcp', permissions: { '*': 'auto' } },
+      free: { command: 'via', args: ['serve'], sandbox: false, permissions: { '*': 'auto' } },
     });
     assert.deepEqual(await run('mcp', 'on', 'old'), ['开了 old']);
     for (const name of ['old', 'notes', 'free']) await run('mcp', 'rm', name);

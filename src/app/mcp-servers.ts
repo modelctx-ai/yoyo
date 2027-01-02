@@ -55,7 +55,7 @@ function webAddress(text: string): boolean {
   return /^https?:\/\//i.test(text);
 }
 
-/** 加一台。命令缺省关进沙箱（只管这一台，不看 `sandbox.enabled`）。 */
+/** 加一台。命令缺省关进沙箱（只管这一台，不看 `sandbox.enabled`）；工具除了服务器自己说只读的，都先问。 */
 export function addServer(file: string, input: unknown): { readonly name: string; readonly config: Config } {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) throw new SettingsError('要给名字，和一条命令或一个网址');
@@ -78,6 +78,7 @@ export function addServer(file: string, input: unknown): { readonly name: string
       sandbox,
     };
   }
+  server = { ...server, permissions: { '*': 'auto' } };
   raw['mcpServers'] = { ...servers, [name]: server };
   return { name, config: writeRaw(file, raw) };
 }
@@ -86,6 +87,23 @@ function existing(raw: Record<string, Json>, name: string): Record<string, Json>
   const servers = serversOf(raw);
   if (!Object.hasOwn(servers, name)) throw new SettingsError(`没有叫 ${name} 的 MCP 服务器`, 404);
   return servers;
+}
+
+const PERMISSIONS = ['allow', 'ask', 'deny', 'auto'];
+
+/** 定一个工具怎么给；`tool` 写 `*` 管没单独写的。返回改没改。 */
+export function permitTool(file: string, name: string, tool: string, permission: string): boolean {
+  if (!PERMISSIONS.includes(permission)) throw new SettingsError(`只能是 ${PERMISSIONS.join('、')}`);
+  if (!tool.trim()) throw new SettingsError('要说是哪个工具');
+  const raw = readRaw(file);
+  const servers = existing(raw, name);
+  const server = servers[name];
+  if (!isObject(server)) throw new SettingsError(`${name} 的配置不对，要有 command 或 url`);
+  const permissions = isObject(server['permissions']) ? server['permissions'] : {};
+  if (Object.hasOwn(permissions, tool) && permissions[tool] === permission) return false;
+  raw['mcpServers'] = { ...servers, [name]: { ...server, permissions: { ...permissions, [tool]: permission } } };
+  writeRaw(file, raw);
+  return true;
 }
 
 /** 停一台（配置留着，不连），或者再开。写错的那种开关不了。 */

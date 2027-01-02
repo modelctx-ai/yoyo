@@ -286,6 +286,8 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     tools = local;
     mcp = await connectMcp(config.mcpServers, tools, logger, {
       sandbox: { config: config.sandbox, dataDir: paths.dataDir, configFile: paths.configFile },
+      current: () => live.get().mcpServers,
+      gate: askDeps.gate,
       ...(overrides.mcpWaitMs !== undefined ? { waitMs: overrides.mcpWaitMs } : {}),
     });
   }
@@ -402,7 +404,16 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
       memory,
       pacer,
       ...(factSources ? { factSources } : {}),
-      ...(tools ? { toolNames: () => tools.list().map((definition) => definition.name) } : {}),
+      ...(tools
+        ? {
+            // 转告那一轮用的：没有主人看着，要先问的 MCP 工具不给
+            toolNames: () =>
+              tools
+                .list()
+                .map((definition) => definition.name)
+                .filter((name) => mcp?.permission(name) !== 'ask'),
+          }
+        : {}),
       ...(overrides.resume?.schedule ? { state: overrides.resume.schedule } : {}),
     }),
   );
@@ -467,7 +478,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     ? createApprovalRunner({
         repos,
         logger,
-        actions,
+        actions: { get: (tool) => actions.get(tool) ?? mcp?.action(tool) },
         main: context,
         onDecided: (approval) => orchestrator.relayApproval(approval.id),
         timeoutMs: config.files.askTimeout * 3_600_000,
@@ -485,6 +496,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     },
     reconfigure(next) {
       live.set(next);
+      mcp?.repermit();
     },
     paths,
     logger,
