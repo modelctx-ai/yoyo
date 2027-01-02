@@ -35,6 +35,7 @@ export const SWITCHES = [
   'hotkey.enabled',
   'llm.tools',
   'memory.enabled',
+  'skills.enabled',
   'sandbox.enabled',
   'app.launchAtLogin',
 ] as const satisfies readonly SettingPath[];

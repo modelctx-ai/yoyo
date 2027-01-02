@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+
 import type { Logger as CtxLogger, ToolRegistry } from '@modelctx-ai/ctx';
 import {
   connectorFor,
@@ -11,13 +13,7 @@ import {
 import type { McpServersConfig, SandboxConfig } from '../app/config.ts';
 import { errorText } from '../app/log.ts';
 import type { Logger } from '../ports/index.ts';
-import {
-  prepareSandbox,
-  sandboxed,
-  wantsSandbox,
-  type PrepareSandboxOptions,
-  type SandboxLauncher,
-} from './sandbox.ts';
+import { prepareSandbox, sandboxGrant, sandboxed, type PrepareSandboxOptions } from './sandbox.ts';
 
 export interface McpSandboxOptions extends PrepareSandboxOptions {
   readonly config: SandboxConfig;
@@ -30,7 +26,14 @@ export interface ConnectMcpOptions {
   readonly sandbox?: McpSandboxOptions;
   /** 测试用：断开以后每次重连前等多久，毫秒；缺省 `RECONNECT_DELAYS_MS`。 */
   readonly reconnectDelaysMs?: readonly number[];
+  /** 最多等这么久就返回，没连上的在后台接着连，连上了工具自己进注册表。缺省 `CONNECT_WAIT_MS`，0 是不等。 */
+  readonly waitMs?: number;
 }
+
+/** 连一台最多这么久：`npx`、`uvx` 头一次跑要先下载。服务器自己写了 `timeoutMs` 按写的。 */
+const CONNECT_TIMEOUT_MS = 60_000;
+/** 命令行跑一次就走，等这么久还没连上的工具这次就不用了。 */
+const CONNECT_WAIT_MS = 15_000;
 
 /** 用着的服务器断开以后，第几次重连前等多久：5 秒、30 秒、2 分钟、10 分钟、10 分钟，都没连上就不再试。 */
 export const RECONNECT_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000, 600_000, 600_000];
@@ -122,32 +125,48 @@ export function validMcpServers(servers: McpServersConfig, logger: Logger): McpS
 }
 
 /**
- * `sandbox.enabled` 打开时，把要放进沙箱的 stdio 服务器改成经沙箱程序启动，返回改写后的服务器和放进沙箱的名字。
- * 沙箱程序找不到、`policy` 读不出或设置写不下时记一行，这些服务器都不启动，不退回到不加沙箱运行；
- * `url` 的和写了 `"sandbox": false` 的照常连。
+ * 要放进沙箱的 stdio 服务器改成经沙箱程序启动，返回改写后的服务器、放进沙箱的名字和启动不了的原因。
+ * 放不放见 `sandboxGrant`。沙箱程序找不到、`policy` 读不出或设置写不下时记一行，这些服务器都不启动，
+ * 不退回到不加沙箱运行；`url` 的和写了 `"sandbox": false` 的照常连。
  */
 export function applySandbox(
   valid: McpServers,
   raw: McpServersConfig,
   sandbox: McpSandboxOptions | undefined,
   logger: Logger,
-): { readonly servers: McpServers; readonly boxed: ReadonlySet<string> } {
-  const names = sandbox?.config.enabled
-    ? Object.keys(valid).filter((name) => wantsSandbox(raw[name], valid[name]!))
-    : [];
-  if (!sandbox || names.length === 0) return { servers: valid, boxed: new Set() };
-  let launcher: SandboxLauncher | null = null;
-  try {
-    launcher = prepareSandbox(sandbox.config, sandbox);
-  } catch (error) {
-    logger.warn(`${errorText(error)}，sandbox.enabled 打开了，这些 MCP 不启动：${names.join('、')}`);
-  }
+): {
+  readonly servers: McpServers;
+  readonly boxed: ReadonlySet<string>;
+  readonly blocked: ReadonlyMap<string, string>;
+} {
+  const boxed = new Set<string>();
+  const blocked = new Map<string, string>();
   const out: Record<string, McpServerConfig> = { ...valid };
-  for (const name of names) {
-    if (launcher) out[name] = sandboxed(valid[name]!, launcher);
-    else delete out[name];
+  if (!sandbox) return { servers: out, boxed, blocked };
+  for (const [name, server] of Object.entries(valid)) {
+    const grant = sandboxGrant(raw[name], server, sandbox.config.enabled);
+    if (!grant) continue;
+    try {
+      out[name] = sandboxed(server, prepareSandbox(sandbox.config, sandbox, grant));
+      boxed.add(name);
+    } catch (error) {
+      delete out[name];
+      blocked.set(name, errorText(error));
+    }
   }
-  return { servers: out, boxed: new Set(launcher ? names : []) };
+  // 几台多半是同一个原因，合成一行
+  for (const reason of new Set(blocked.values())) {
+    const names = [...blocked].filter(([, why]) => why === reason).map(([name]) => name);
+    logger.warn(`${reason}，这些 MCP 要进沙箱，不启动：${names.join('、')}`);
+  }
+  return { servers: out, boxed, blocked };
+}
+
+/** 超时和网址连不上换成中文，别的原样。 */
+function reasonText(error: string): string {
+  if (error === 'fetch failed') return '网址连不上';
+  const match = /^timed out after (\d+)ms$/.exec(error);
+  return match ? `等了 ${waitText(Number(match[1]))}没回应` : error;
 }
 
 function errorOf(data: Readonly<Record<string, unknown>> | undefined): string {
@@ -184,8 +203,24 @@ function waitText(ms: number): string {
   return ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} 分钟` : `${Math.max(1, Math.round(ms / 1000))} 秒`;
 }
 
+/** 一台服务器现在怎么样，给工作台看。写错的、沙箱不成没启动的也在里面。 */
+export interface McpServerState {
+  readonly name: string;
+  readonly state: 'connected' | 'connecting' | 'failed' | 'disabled';
+  readonly tools: readonly string[];
+  /** 没连上的原因。 */
+  readonly error?: string;
+  /** 在沙箱里。 */
+  readonly boxed: boolean;
+}
+
+export interface YoyoMcp extends McpHub {
+  /** 配置里的每一台，按写的顺序。 */
+  states(): McpServerState[];
+}
+
 /**
- * 连上 mcpServers 里的服务器，把它们的工具写进注册表。没有可连的服务器就返回 null。
+ * 连上 mcpServers 里的服务器，把它们的工具写进注册表。一台都没配就返回 null。最多等 `waitMs`，没连上的接着在后台连。
  * 用着的服务器自己断了（进程退出、连接断开），ctx-mcp 撤掉它的工具；这里按 `RECONNECT_DELAYS_MS` 隔一阵重连，
  * 连上了工具回到注册表，几次都没连上就不再试。`close` 之后不再重连。
  */
@@ -194,9 +229,10 @@ export async function connectMcp(
   registry: ToolRegistry,
   logger: Logger,
   options: ConnectMcpOptions = {},
-): Promise<McpHub | null> {
-  const { servers: valid, boxed } = applySandbox(validMcpServers(servers, logger), servers, options.sandbox, logger);
-  if (Object.keys(valid).length === 0) return null;
+): Promise<YoyoMcp | null> {
+  if (Object.keys(servers).length === 0) return null;
+  const written = validMcpServers(servers, logger);
+  const { servers: valid, boxed, blocked } = applySandbox(written, servers, options.sandbox, logger);
   const delays = options.reconnectDelaysMs ?? RECONNECT_DELAYS_MS;
   const base = options.connector ?? connectorFor('yoyo');
   const retrying = new Map<string, ReturnType<typeof setTimeout>>();
@@ -214,7 +250,7 @@ export async function connectMcp(
           recovered.set(name, { at: Date.now(), attempt });
           logger.info(`MCP ${name} 重新连上了，${status.tools.length} 个工具`);
         } else if (attempt + 1 < delays.length) {
-          const why = status?.state === 'failed' ? `：${status.error}` : '';
+          const why = status?.state === 'failed' ? `：${reasonText(status.error)}` : '';
           logger.warn(`MCP ${name} 还没连上${why}，${waitText(delays[attempt + 1]!)}后再试`);
           retry(name, attempt + 1);
         } else {
@@ -246,15 +282,28 @@ export async function connectMcp(
       },
     });
 
-  const hub = createMcpHub(valid, { clientName: 'yoyo', logger: mcpLogger(logger), connector });
-  const statuses = await hub.connect();
+  const hub = createMcpHub(valid, {
+    clientName: 'yoyo',
+    logger: mcpLogger(logger),
+    connector,
+    timeoutMs: CONNECT_TIMEOUT_MS,
+  });
   hub.registerInto(registry);
-  for (const status of statuses) {
-    const where = boxed.has(status.name) ? '（在沙箱里）' : '';
-    if (status.state === 'connected') logger.info(`MCP ${status.name} 已连上${where}，${status.tools.length} 个工具`);
-    else if (status.state === 'failed') logger.warn(`MCP ${status.name} 没连上：${status.error}`);
-    else logger.info(`MCP ${status.name} 没启用`);
-  }
+  const connected = (async () => {
+    for (const status of await hub.connect()) {
+      if (closing) return;
+      const where = boxed.has(status.name) ? '（在沙箱里）' : '';
+      if (status.state === 'connected') logger.info(`MCP ${status.name} 已连上${where}，${status.tools.length} 个工具`);
+      else if (status.state === 'failed') logger.warn(`MCP ${status.name} 没连上：${reasonText(status.error)}`);
+      else logger.info(`MCP ${status.name} 没启用`);
+    }
+  })().catch((error: unknown) => logger.warn(`MCP 连接出错：${errorText(error)}`));
+  const waited = new AbortController();
+  await Promise.race([
+    connected,
+    delay(options.waitMs ?? CONNECT_WAIT_MS, undefined, { signal: waited.signal }).catch(() => {}),
+  ]);
+  waited.abort();
 
   const stop = (): void => {
     closing = true;
@@ -263,6 +312,18 @@ export async function connectMcp(
   };
   return {
     ...hub,
+    states() {
+      const live = new Map(hub.status().map((status) => [status.name, status]));
+      return Object.keys(servers).map((name) => {
+        const status = live.get(name);
+        const at = { name, boxed: boxed.has(name) };
+        if (written[name]?.enabled === false) return { ...at, state: 'disabled', tools: [] };
+        if (status?.state === 'connected') return { ...at, state: 'connected', tools: status.tools };
+        const problem = blocked.get(name) ?? (written[name] ? undefined : '要有 command 或 url');
+        const error = status?.state === 'failed' ? reasonText(status.error) : problem;
+        return { ...at, tools: [], ...(error ? { state: 'failed', error } : { state: 'connecting' }) };
+      });
+    },
     async close() {
       stop();
       await hub.close();

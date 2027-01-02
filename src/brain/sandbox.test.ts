@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vite-plus/test';
@@ -11,15 +11,18 @@ import {
   findProgram,
   prepareSandbox,
   sandboxArgv,
+  sandboxGrant,
   sandboxed,
   sandboxSettings,
   settingsFile,
-  wantsSandbox,
   writeSandboxSettings,
 } from './sandbox.ts';
 
 const fixtures = fileURLToPath(new URL('fixtures', import.meta.url));
 const launcher = { command: '/usr/bin/srt', options: ['--debug'], settingsFile: '/h/sandbox/settings-x.json' };
+
+const grant = (written: unknown, enabled: boolean) =>
+  sandboxGrant({ command: 'node', sandbox: written }, { command: 'node' }, enabled);
 
 function sandbox(raw: object) {
   return parseConfig({ sandbox: { enabled: true, ...raw } }).sandbox;
@@ -147,13 +150,20 @@ describe('brain/sandbox', () => {
     assert.equal(sandboxed(remote, launcher), remote);
   });
 
-  test('豁免：写了 "sandbox": false 的、url 的不放进沙箱', () => {
-    assert.equal(wantsSandbox({ command: 'node' }, { command: 'node' }), true);
-    assert.equal(wantsSandbox({ command: 'node', sandbox: true }, { command: 'node' }), true);
-    assert.equal(wantsSandbox({ command: 'node', sandbox: 'yes' }, { command: 'node' }), true, '写错按缺省');
-    assert.equal(wantsSandbox({ command: 'via', sandbox: false }, { command: 'via' }), false);
-    assert.equal(wantsSandbox({ command: 'via', sandbox: 'false' }, { command: 'via' }), false);
-    assert.equal(wantsSandbox({ url: 'http://a' }, { url: 'http://a' }), false);
+  test('放不放：自己写了的照自己的，没写、写错的看 sandbox.enabled；url 的都不放', () => {
+    const none = { allowedDomains: [], allowWrite: [] };
+    for (const enabled of [true, false]) {
+      assert.deepEqual(grant(undefined, enabled), enabled ? none : null);
+      assert.deepEqual(grant('yes', enabled), enabled ? none : null);
+      assert.deepEqual(grant(true, enabled), none);
+      assert.equal(grant(false, enabled), null);
+      assert.equal(grant('false', enabled), null);
+      assert.deepEqual(grant({ allowedDomains: ['a.com', 3], allowWrite: ['~/notes', '/opt'] }, enabled), {
+        allowedDomains: ['a.com'],
+        allowWrite: [join(homedir(), 'notes'), '/opt'],
+      });
+      assert.equal(sandboxGrant({ url: 'http://a', sandbox: true }, { url: 'http://a' }, enabled), null);
+    }
   });
 
   test('在 PATH 上找沙箱程序；带 / 的按路径找', () => {

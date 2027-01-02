@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +20,7 @@ import { liveConfig, parseConfig } from '../app/config.ts';
 import { resolvePaths } from '../app/paths.ts';
 import type { PaceDecision } from '../kernel/pace.ts';
 import { petChatEntries, sessionFor, taskSession, yoyoProjection } from '../brain/context.ts';
+import type { McpServerState } from '../brain/mcp.ts';
 import { createYoyoMemory } from '../brain/memory.ts';
 import { deliverArtifact } from '../features/tasks/artifacts.ts';
 import { requestApproval } from '../features/approvals/approvals.ts';
@@ -1104,5 +1105,119 @@ describe('web 管理页：没开子任务、往前翻', () => {
       ((await call(`/api/activity?types=task-add&before=${encodeURIComponent(after)}`)).data as unknown[]).length,
       1,
     );
+  });
+});
+
+describe('web 管理页：能力', () => {
+  const home = mkdtempSync(join(tmpdir(), 'yoyo-web-abilities-'));
+  const paths = resolvePaths({ YOYO_HOME: home, YOYO_CONFIG: join(home, 'config.json') });
+  const BEFORE = {
+    stage: 'console',
+    llm: { tools: true },
+    mcpServers: { notes: { command: 'notes-mcp', env: { API_KEY: 'k-1' } } },
+  };
+  writeFileSync(paths.configFile, JSON.stringify(BEFORE));
+  for (const [name, text] of [
+    ['csv-report', '---\nname: csv-report\ndescription: 汇总 CSV\n---\n正文'],
+    ['broken', '没有开头'],
+  ] as const) {
+    mkdirSync(join(paths.skillsDir, name), { recursive: true });
+    writeFileSync(join(paths.skillsDir, name, 'SKILL.md'), text);
+  }
+  const repos = memoryRepos({ now: () => new Date(T0) });
+  const context = createContext({
+    store: createMemoryStore(),
+    session: sessionFor('main'),
+    projection: yoyoProjection,
+  });
+  const revealed: string[] = [];
+  let state: McpServerState = { name: 'notes', state: 'connected', tools: ['notes__find'], boxed: true };
+  let web: WebServer;
+
+  interface Abilities {
+    readonly servers: readonly Record<string, unknown>[];
+    readonly skills: readonly { readonly name: string; readonly enabled: boolean }[];
+    readonly broken: readonly { readonly path: string }[];
+  }
+
+  async function call(method: string, path: string, body?: unknown): Promise<{ status: number; data: unknown }> {
+    const response = await fetch(new URL(path, web.origin), {
+      method,
+      headers: {
+        authorization: `Bearer ${web.token}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: response.status, data: await response.json() };
+  }
+  const abilities = async (): Promise<Abilities> => (await call('GET', '/api/abilities')).data as Abilities;
+  const written = () => JSON.parse(readFileSync(paths.configFile, 'utf8')) as Record<string, any>;
+
+  beforeAll(async () => {
+    web = await startWeb({
+      config: liveConfig(parseConfig(BEFORE)),
+      paths,
+      repos,
+      context,
+      memory: createYoyoMemory({ store: createMemory(), sessions: context.store, config: parseConfig({}).memory }),
+      host: { name: 'console', workStatus: async () => null },
+      schedule: () => ({ nextWhisper: T0, lastTalk: 0, lastPace: null }),
+      talk: async () => '',
+      mcp: () => [state],
+      reveal: (path) => void revealed.push(path),
+      logger: memoryLogger(),
+    });
+  });
+  afterAll(() => web.close());
+
+  test('列出服务器和 Skill：连没连上、在不在沙箱里、用不了的说原因；不带密钥', async () => {
+    const reply = await call('GET', '/api/abilities');
+    assert.equal(JSON.stringify(reply.data).includes('k-1'), false);
+    const now = reply.data as Abilities;
+    assert.deepEqual(now.servers, [{ ...state, target: 'notes-mcp' }]);
+    assert.deepEqual(
+      now.skills.map(({ name, enabled }) => [name, enabled]),
+      [['csv-report', true]],
+    );
+    assert.ok(now.broken[0]?.path.includes('broken'));
+    state = { name: 'notes', state: 'connecting', tools: [], boxed: true };
+    assert.equal((await abilities()).servers[0]?.['state'], 'pending');
+  });
+
+  test('加一台、停、删：写进 config.json，别的不动；常驻进程还没换上时是在连；记一笔', async () => {
+    const sandbox = { allowedDomains: ['a.example'], allowWrite: [] };
+    const body = { name: 'mail', target: 'npx -y mail-mcp', env: { TOKEN: 't-1' }, sandbox };
+    assert.deepEqual(await call('POST', '/api/mcp', body), { status: 200, data: { added: 'mail' } });
+    assert.deepEqual(written()['mcpServers'], {
+      ...BEFORE.mcpServers,
+      mail: { command: 'npx', args: ['-y', 'mail-mcp'], env: { TOKEN: 't-1' }, sandbox },
+    });
+    assert.deepEqual((await abilities()).servers[1], { name: 'mail', target: 'npx -y mail-mcp', state: 'pending' });
+    assert.equal((await call('POST', '/api/mcp', body)).status, 409, '重名');
+
+    assert.equal((await call('PATCH', '/api/mcp/mail', { enabled: false })).status, 200);
+    assert.equal(written()['mcpServers'].mail.enabled, false);
+    assert.equal((await abilities()).servers[1]?.['state'], 'disabled');
+    assert.equal((await call('PATCH', '/api/mcp/mail', { enabled: 'no' })).status, 400);
+
+    assert.equal((await call('DELETE', '/api/mcp/mail')).status, 200);
+    assert.deepEqual(written(), BEFORE);
+    assert.ok((await call('DELETE', '/api/mcp/mail')).status >= 400, '没有这一台');
+
+    const logged = JSON.stringify(repos.activity.list(10));
+    for (const text of ['加了 MCP mail', '停了 MCP mail', '删了 MCP mail']) assert.ok(logged.includes(text), text);
+    assert.equal(logged.includes('t-1'), false, '密钥不进轨迹');
+  });
+
+  test('关一个 Skill、再打开；在访达里显示放 Skill 的目录', async () => {
+    assert.equal((await call('PATCH', '/api/skills/csv-report', { enabled: false })).status, 200);
+    assert.deepEqual(written()['skills'], { disabled: ['csv-report'] });
+    assert.equal((await abilities()).skills[0]?.enabled, false);
+    assert.equal((await call('PATCH', '/api/skills/csv-report', { enabled: true })).status, 200);
+    assert.equal((await abilities()).skills[0]?.enabled, true);
+    assert.ok((await call('PATCH', '/api/skills/nope', { enabled: false })).status >= 400);
+    assert.equal((await call('POST', '/api/skills/reveal', {})).status, 200);
+    assert.deepEqual(revealed, [paths.skillsDir]);
   });
 });

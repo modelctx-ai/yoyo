@@ -9,7 +9,6 @@ import {
   type LanguageModel,
   type ToolRegistry,
 } from '@modelctx-ai/ctx';
-import type { McpHub } from '@modelctx-ai/ctx-mcp';
 
 import { createConsoleHost } from '../adapters/console/host.ts';
 import { createDshPetHost } from '../adapters/dsh-pet/host.ts';
@@ -43,7 +42,7 @@ import {
   openMemoryStore,
   type YoyoMemory,
 } from '../brain/memory.ts';
-import { connectMcp } from '../brain/mcp.ts';
+import { connectMcp, type YoyoMcp } from '../brain/mcp.ts';
 import { createLanguageModel } from '../brain/model.ts';
 import { agentTasksSource, clipboardSource, taskSource } from '../brain/sources.ts';
 import type { ActionTable } from '../brain/action.ts';
@@ -150,6 +149,8 @@ export interface AppOverrides extends Partial<AppServices> {
   readonly resume?: Resume;
   /** 测试用：agent 的 `yoyo` 工具怎么跑命令行。 */
   readonly cli?: CliRun;
+  /** 组装时最多等 MCP 这么久，见 `connectMcp` 的 `waitMs`。常驻进程不等：管理页、桌宠先起来，工具连上了再进来。 */
+  readonly mcpWaitMs?: number;
 }
 
 /** 换配置重建应用时从上一个接过来的：碎碎念的排期（不然一换就马上说一句），管理页的端口和令牌（开着的页面接着能用）。 */
@@ -265,7 +266,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
   // 开关是 ask 的工具：模型调了只记一条批准请求，批准以后常驻进程照这张表做
   const actions: ActionTable = new Map();
   const askDeps = { actions, gate: createApprovalGate({ repos }) };
-  let mcp: McpHub | null = null;
+  let mcp: YoyoMcp | null = null;
   let tools = overrides.tools;
   if (!tools && config.llm.tools) {
     const local = createYoyoTools({ repos, search, cli, tasks: config.tasks.enabled, agents, skills: skills !== null });
@@ -285,6 +286,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
     tools = local;
     mcp = await connectMcp(config.mcpServers, tools, logger, {
       sandbox: { config: config.sandbox, dataDir: paths.dataDir, configFile: paths.configFile },
+      ...(overrides.mcpWaitMs !== undefined ? { waitMs: overrides.mcpWaitMs } : {}),
     });
   }
   // recall 工具绑定在记忆这个执行环境上。只有回复给工具（碎碎念是 tools: false），所以只有回复用得到
@@ -415,11 +417,14 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
       addBashTool(worker, { access: fileAccess, repos, sandbox: bash, config: config.files, ...askDeps });
     }
     addTaskWorkerTools(worker, { repos, files: artifactFiles, ...(fileAccess ? { access: fileAccess } : {}) });
-    const shared = new Set(executors.map((executor) => executor.name));
-    for (const definition of tools?.list() ?? []) {
-      if (shared.has(definition.executor)) worker.add(definition, { replace: true });
+    if (recaller) {
+      for (const definition of tools?.list() ?? []) {
+        if (definition.executor === recaller.name) worker.add(definition, { replace: true });
+      }
     }
     skills?.skills.registerInto(worker);
+    // 晚连上的、断了又连上的，工具也跟着进来
+    mcp?.registerInto(worker);
     const taskContext = createTaskContext(context, {
       sources,
       tools: worker,
@@ -549,6 +554,7 @@ export async function createApp(config: Config, paths: Paths, overrides: AppOver
             ...(opener.reveal ? { reveal: (path: string) => opener.reveal?.(path) } : {}),
             app: paths.appBundle !== null,
             bashProblem,
+            mcp: () => mcp?.states() ?? [],
             logger,
             port,
             ...(resume?.webToken ? { token: resume.webToken } : {}),

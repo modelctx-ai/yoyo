@@ -188,6 +188,20 @@ form.inline input[name="title"], form.inline input[name="name"], form.inline inp
 .row.alarm.paused .main { text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .row.alarm.paused .who { opacity: .7; }
 .row.alarm .tag { flex: none; }
+.ability { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.ability:first-child { border-top: 0; }
+.ability .name { font-weight: 600; word-break: break-word; }
+.ability .acts { margin-left: auto; display: flex; gap: 4px; flex: none; }
+.ability .note { flex-basis: 100%; color: var(--muted); font-size: 13px; word-break: break-word; }
+.ability .note.cmd { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ability .note.bad { color: var(--danger); }
+.ability.off .name { color: var(--muted); }
+.panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 0 4px; }
+.panel-head h2 { font-size: 15px; margin: 0 auto 0 0; }
+.serverform { padding: 8px 0 16px; border: 0; max-width: none; }
+.serverform .check { flex-direction: row; align-items: center; gap: 8px; }
+.serverform .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.serverform textarea { min-height: 64px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 form.inline.editing { border-top: 1px solid var(--line); background: var(--accent-soft); margin: 0 -18px; padding: 12px 18px; }
 form.inline.editing input[name="title"] { flex: 1 1 200px; }
 .setgroup { border-top: 1px solid var(--line); padding: 6px 0 8px; }
@@ -300,6 +314,7 @@ const ICONS: Readonly<Record<string, string>> = {
     '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/>',
   people:
     '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+  plug: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -777,7 +792,8 @@ var SWITCHES = [
   ["hotkey.enabled", "Control+Option+Y 听一句"],
   ["llm.tools", "回复时用工具"],
   ["memory.enabled", "记住主人"],
-  ["sandbox.enabled", "MCP 服务器关进沙箱"],
+  ["skills.enabled", "用放进来的 Skill"],
+  ["sandbox.enabled", "没单独设过的 MCP 服务器也关进沙箱"],
   ["app.launchAtLogin", "登录时打开 yoyo（只有 yoyo.app 管用，要 macOS 13 以上）"],
 ];
 
@@ -873,6 +889,117 @@ function alarmEditor(item, cancel, saved) {
   });
   form.addEventListener("keydown", function (event) { if (event.key === "Escape") cancel(); });
   return form;
+}
+
+// ---- 能力：MCP 服务器和 Skill ----
+function ability(name, tags, acts, notes, off) {
+  return h("div", { class: "ability" + (off ? " off" : "") },
+    [h("span", { class: "name", text: name })].concat(tags, [h("div", { class: "acts" }, acts)], notes));
+}
+
+/** 开、停一样东西：点了先按不动，改好了重新列一遍 */
+function toggleButton(label, path, enabled, done) {
+  var button = h("button", { class: "plain mini", type: "button", text: label, onclick: function () {
+    button.disabled = true;
+    api("PATCH", path, { enabled: enabled }).then(function () { toast(done); views.abilities.load().catch(fail); },
+      function (error) { button.disabled = false; fail(error); });
+  } });
+  return button;
+}
+
+function serverRow(server) {
+  var path = "/api/mcp/" + encodeURIComponent(server.name);
+  var off = server.state === "disabled";
+  var tags = [];
+  if (server.state === "connected") tags.push(h("span", { class: "tag on", text: "连上了 · " + server.tools.length + " 个工具", title: server.tools.join("\n") }));
+  if (server.state === "failed") tags.push(h("span", { class: "tag fix", text: "没连上" }));
+  if (server.state === "pending") tags.push(h("span", { class: "tag", text: "在连" }));
+  if (off) tags.push(h("span", { class: "tag", text: "停着" }));
+  if (server.boxed) tags.push(h("span", { class: "tag work", text: "在沙箱里" }));
+  return ability(server.name, tags, [
+    off ? toggleButton("开", path, true, "开了，在连") : toggleButton("停", path, false, "停了"),
+    h("button", { class: "danger", type: "button", text: "删除", onclick: confirmThen("删掉「" + server.name + "」？它的密钥也一起删。", function () {
+      api("DELETE", path).then(function () { views.abilities.load().catch(fail); }, fail);
+    }) }),
+  ], [
+    h("div", { class: "note cmd", text: server.target }),
+    server.error ? h("div", { class: "note bad", text: server.error }) : null,
+  ], off);
+}
+
+function skillRow(skill) {
+  var path = "/api/skills/" + encodeURIComponent(skill.name);
+  return ability(skill.name, [
+    !skill.enabled ? h("span", { class: "tag", text: "关着" }) : skill.modelInvocable ? null : h("span", { class: "tag", text: "作者设了不让模型用" }),
+  ], [
+    skill.enabled ? toggleButton("关", path, false, "关掉了") : toggleButton("开", path, true, "打开了"),
+  ], [h("div", { class: "note", text: skill.description })], !skill.enabled);
+}
+
+/** npx、uvx 第一次跑要下载：没填过就先填上它们要连、要写的 */
+var DOWNLOADS = {
+  npx: ["registry.npmjs.org", "~/.npm"],
+  uvx: ["pypi.org, files.pythonhosted.org", "~/.cache/uv, ~/.local/share/uv"],
+};
+var serverFilled = ["", ""];
+
+/** 写的是网址还是命令，决定下面问请求头还是环境变量、要不要问沙箱 */
+function syncServer() {
+  var form = $("#server-form");
+  var web = /^\s*https?:\/\//i.test(form.target.value);
+  $("#server-pairs-label").textContent = web ? "请求头" : "环境变量";
+  form.pairs.placeholder = web ? "Authorization: Bearer …" : "API_KEY=…";
+  $("#server-box").hidden = web;
+  form.querySelectorAll(".boxed").forEach(function (node) { node.hidden = web || !form.sandbox.checked; });
+  var fillIn = DOWNLOADS[form.target.value.trim().split(/\s/)[0]] || ["", ""];
+  if (form.domains.value === serverFilled[0] && form.write.value === serverFilled[1]) {
+    form.domains.value = fillIn[0];
+    form.write.value = fillIn[1];
+    serverFilled = fillIn;
+  }
+}
+
+function splitWords(text) { return text.split(/[,，\s]+/).filter(Boolean); }
+
+/** 一行一个，名字和值用 = 或冒号隔开；哪一行没写对就说哪一行 */
+function readPairs(text, mark) {
+  var out = {};
+  text.split("\n").forEach(function (line, i) {
+    if (!line.trim()) return;
+    var cut = line.indexOf(mark);
+    if (cut < 1) throw new Error("第 " + (i + 1) + " 行要写成 名字" + mark + "值");
+    out[line.slice(0, cut).trim()] = line.slice(cut + 1).trim();
+  });
+  return out;
+}
+
+function closeServerForm() {
+  var form = $("#server-form");
+  form.reset();
+  form.hidden = true;
+  serverFilled = ["", ""];
+  $("#server-new").hidden = false;
+}
+
+function addServer(event) {
+  event.preventDefault();
+  var form = $("#server-form");
+  var web = /^\s*https?:\/\//i.test(form.target.value);
+  var body = { name: form.name.value, target: form.target.value };
+  try {
+    if (web) body.headers = readPairs(form.pairs.value, ":");
+    else {
+      body.env = readPairs(form.pairs.value, "=");
+      body.sandbox = form.sandbox.checked && { allowedDomains: splitWords(form.domains.value), allowWrite: form.write.value.split(/[,，]/).map(function (item) { return item.trim(); }).filter(Boolean) };
+    }
+  } catch (error) { return fail(error); }
+  var button = form.querySelector("button[type=submit]");
+  button.disabled = true;
+  api("POST", "/api/mcp", body).then(function () {
+    closeServerForm();
+    toast("加上了，在连");
+    views.abilities.load().catch(fail);
+  }, fail).finally(function () { button.disabled = false; });
 }
 
 // ---- 设置：常用设置表单 ----
@@ -1022,6 +1149,19 @@ var views = {
   alarms: { title: "日程", sub: "到点由桌宠提醒；暂停的不响，留着", load: function () {
     return api("GET", "/api/alarms").then(function (items) {
       fill($("#alarm-list"), items.map(alarmRow), "还没有日程");
+    });
+  } },
+  abilities: { title: "能力", sub: "", load: function () {
+    return api("GET", "/api/abilities").then(function (got) {
+      $("#tools-off").hidden = got.tools;
+      fill($("#server-list"), got.servers.map(serverRow), "还没有");
+      fill($("#skill-list"), got.skills.map(skillRow).concat(got.broken.map(function (item) {
+        return ability(item.path.split("/").slice(-2)[0], [h("span", { class: "tag fix", text: "用不了" })], [], [
+          h("div", { class: "note bad", text: item.problem }),
+        ]);
+      })), "把带 SKILL.md 的文件夹放进 " + got.skillsDir);
+      if (!got.skillsOn) $("#skill-list").prepend(h("div", { class: "empty", text: "设置里「用放进来的 Skill」关着，都不会用" }));
+      $("#skill-reveal").hidden = !got.canReveal;
     });
   } },
   activity: { title: "轨迹", sub: "yoyo 做过的事", load: function () {
@@ -1573,6 +1713,19 @@ document.addEventListener("DOMContentLoaded", function () {
   }
   $("#alarm-form").repeat.addEventListener("change", syncRepeat);
   syncRepeat();
+  $("#server-new").addEventListener("click", function () {
+    $("#server-form").hidden = false;
+    $("#server-new").hidden = true;
+    syncServer();
+    $("#server-form").querySelector("input").focus();
+  });
+  $("#server-cancel").addEventListener("click", closeServerForm);
+  $("#server-form").addEventListener("input", syncServer);
+  $("#server-form").addEventListener("submit", addServer);
+  $("#skill-reveal").addEventListener("click", function () { api("POST", "/api/skills/reveal", {}).catch(fail); });
+  $("#tools-on").addEventListener("click", function () {
+    api("PATCH", "/api/config", { switches: { "llm.tools": true } }).then(function () { toast("打开了"); views.abilities.load().catch(fail); }, fail);
+  });
   $("#contact-form").addEventListener("submit", function (event) {
     event.preventDefault();
     var form = event.target;
@@ -1585,6 +1738,8 @@ document.addEventListener("DOMContentLoaded", function () {
     if (current === "chat") loadThread(false).catch(function () {});
     // 开着的子任务有 SSE 接着推，没连上（断了、还没连）才轮询
     if (current === "task" && !taskStream.alive) views.task.load().catch(function () {});
+    // 刚加的服务器连没连上、刚放进去的 Skill，自己会出现
+    if (current === "abilities") views.abilities.load().catch(function () {});
     if (current === "chat" || current === "task") loadTasks().catch(function () {});
     loadApprovals().catch(function () {});
   }, 4000);
@@ -1617,6 +1772,7 @@ const BODY = String.raw`
       <button class="nav-item only-narrow" data-view="newtask" type="button" title="派一个子任务" aria-label="派一个子任务">${icon('task')}<span>派一个子任务</span></button>
       ${navButton('memory', 'memory', '记忆')}
       ${navButton('alarms', 'alarm', '日程')}
+      ${navButton('abilities', 'plug', '能力')}
       ${navButton('activity', 'trail', '轨迹')}
       ${navButton('contacts', 'people', '联系人')}
     </nav>
@@ -1705,6 +1861,26 @@ const BODY = String.raw`
         <label><span class="k">类型</span><select id="task-agent"></select><span class="note" id="agent-note"></span></label>
         <div class="acts"><button class="plain" id="task-cancel" type="button">不派了</button><button class="primary" id="task-submit" type="submit">派出去</button></div>
       </form>
+    </div></section>
+    <section class="view scroll" id="abilities"><div class="page">
+      <div class="panel" id="tools-off" hidden><div class="row"><div class="main">「回复时用工具」关着，下面这些 yoyo 还用不上</div><button class="primary" id="tools-on" type="button">打开</button></div></div>
+      <div class="panel">
+        <div class="panel-head"><h2>MCP 服务器</h2><button class="plain mini" id="server-new" type="button">加一台</button></div>
+        <form class="taskform serverform" id="server-form" hidden>
+          <label><span class="k">名字</span><input name="name" maxlength="32" placeholder="notes" autocomplete="off" required></label>
+          <label><span class="k">命令或网址</span><input name="target" placeholder="npx -y some-mcp-server，或 https://example.com/mcp" autocomplete="off" spellcheck="false" required></label>
+          <label><span class="k" id="server-pairs-label"></span><textarea name="pairs" autocomplete="off" spellcheck="false"></textarea></label>
+          <label class="check" id="server-box"><input name="sandbox" type="checkbox" checked>关进沙箱</label>
+          <label class="boxed"><span class="k">能连的域名</span><input name="domains" placeholder="api.example.com" autocomplete="off" spellcheck="false"></label>
+          <label class="boxed"><span class="k">能写的目录</span><input name="write" placeholder="~/Documents/notes" autocomplete="off" spellcheck="false"></label>
+          <div class="acts"><button class="plain" id="server-cancel" type="button">不加了</button><button class="primary" type="submit">加上</button></div>
+        </form>
+        <div id="server-list"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Skill</h2><button class="plain mini" id="skill-reveal" type="button" hidden>打开文件夹</button></div>
+        <div id="skill-list"></div>
+      </div>
     </div></section>
     <section class="view scroll" id="activity"><div class="page"><div class="panel" id="activity-list"></div></div></section>
     <section class="view scroll" id="contacts"><div class="page">

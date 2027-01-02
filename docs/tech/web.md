@@ -30,6 +30,9 @@ sources:
   - id: table
     resource: src/app/settings.ts
     title: 配置项表
+  - id: servers
+    resource: src/app/mcp-servers.ts
+    title: 改 MCP 服务器
   - id: supervisor
     resource: src/app/supervisor.ts
     title: 换配置
@@ -100,6 +103,10 @@ sources:
 | `GET`、`POST /api/alarms`，`PATCH`、`DELETE /api/alarms/:id` | 日程：列、加、改、删；删记 `schedule-remove`。`PATCH` 正文里写了的项才改：`title`、`time`、`date`、`repeat`（`null` 是改成一次性，要有日期）、`weekday`、`kind`、`enabled`（`false` 暂停、`true` 恢复），规则和校验同 `addSchedule`（`updateSchedule`）；改了时间、日期、重复、星期几的清掉「最近响过」的记号，新时间当天照样响；记 `schedule-edit`（带改了哪几项）、`schedule-pause`、`schedule-resume`，什么都没变不记。类型不对、填错回 400，没有这条 404，回改好的这一条 |
 | `GET`、`POST /api/contacts`，`DELETE /api/contacts/:id` | 联系人：列、加、删；删记 `contact-remove` |
 | `POST /api/actions/whisper`、`/listen` | 写进收件箱，下一拍做 |
+| `GET /api/abilities` | 「能力」页：`tools`（`llm.tools`）、`servers`、`skills`、`broken`（用不了的 Skill 和原因）、`skillsOn`、`skillsDir`、`canReveal`。`servers` 列的是 `config.json` 里现在写着的，不带 `env`、`headers`；`state` 是 `connected`、`failed`（带 `error`）、`disabled`、`pending`（在连，或者刚改过、还没换上）、`off`（`llm.tools` 关着） |
+| `POST /api/mcp` | 加一台：`{ name, target, env, headers, sandbox }`，`target` 是命令行或网址；重名回 409。`PATCH /api/mcp/:name` 收 `{ enabled }`，`DELETE` 删掉。都只改 `mcpServers` 这一段，记 `config-edit`，不带值 |
+| `PATCH /api/skills/:name` | `{ enabled }`，改 `skills.disabled`；没有这个 Skill 回 404 |
+| `POST /api/skills/reveal` | 在访达里打开放 Skill 的目录。只有 macOS 上有，别处回 503 |
 | `GET /api/config` | 打过码的整份原文、各开关的值、指纹、文件路径 |
 | `PUT /api/config` | 存整份：`{ text, version }` |
 | `PATCH /api/config` | 只改开关：`{ switches: { "weather.enabled": false } }` |
@@ -153,6 +160,8 @@ sources:
 
 # 页面
 
+「能力」页开着时每 4 秒重读一次，状态自己变；正在填的表单不动。加服务器不走 `PATCH /api/config/fields`：那是固定的几条路径，服务器的名字是主人起的，由 `app/mcp-servers.ts` 校验和写入，命令行的 `yoyo mcp` 用的是同一份。[^servers]
+
 一个 HTML，样式和脚本内联，放在 `page.ts` 的模板字符串里：不用构建，`pnpm pack:app` 时跟着进单文件。日程的编辑是就地把那一行换成表单（保存换回行、取消原样放回）；设置的表单只把动过的项交回，保存后重新读。脚本是不用框架的原生 JS，数据一律用 `textContent` 放进页面，不拼 HTML；回复里只认 `**加粗**`，拆成文字和 `strong` 节点。图标是内联的线条 SVG；聊天的回复和子任务的过程用 `fetch` 读流，一个事件一个事件地拆；往上翻的消息、小卡片都并进已加载的，重画时按高度差补回滚动位置；yoyo 的头像是 `assets/icon.png` 缩成 96×96 的 WebP，内联成 data URI（`src/web/avatar.ts`，CSP 只许 `img-src 'self' data: blob:`，`blob:` 给交付物的图片预览）。跟随系统的浅色、深色。窄窗口先收起聊天列表，再把左边一列缩成图标。[^page]
 
 改页面时注意：脚本放在模板字符串里，不能写反引号和 `${`；CSP 不许写 `style` 属性，样式都放样式表，脚本要改样式就改 class 或 `node.style`。
@@ -166,6 +175,7 @@ sources:
 [^server]: 管理页服务
 [^api]: 管理页接口
 [^page]: 页面
+[^servers]: 改 MCP 服务器
 [^container]: 组装根
 [^daemon]: 常驻循环
 [^commands]: 领域表

@@ -38,6 +38,9 @@ function recorder(): Logger & { readonly lines: string[] } {
 
 const fake = (text: string) => tool({ description: text, inputSchema: z.object({}), execute: async () => text });
 
+/** 一直连不上的服务器。 */
+const never: McpConnector = () => new Promise(() => {});
+
 const fixtures = fileURLToPath(new URL('fixtures', import.meta.url));
 const fakeSrt = join(fixtures, 'fake-srt.mjs');
 const whereServer = join(fixtures, 'where-server.mjs');
@@ -239,9 +242,12 @@ describe('brain/mcp', () => {
     await hub.close();
   });
 
-  test('一台都没写对就不连，返回 null', async () => {
+  test('一台都没写对：没有可连的，写错的那台说为什么', async () => {
     const logger = recorder();
-    assert.equal(await connectMcp({ bad: { cmd: 'npx' } }, createToolRegistry(), logger), null);
+    const hub = await connectMcp({ bad: { cmd: 'npx' } }, createToolRegistry(), logger);
+    assert.deepEqual(hub?.states(), [
+      { name: 'bad', boxed: false, state: 'failed', tools: [], error: '要有 command 或 url' },
+    ]);
     assert.deepEqual(logger.lines, ['warn MCP bad 的配置不对，要有 command 或 url，先跳过']);
   });
 
@@ -377,6 +383,49 @@ describe('brain/mcp', () => {
     });
   });
 
+  describe('在后台连', () => {
+    const servers = {
+      web: { url: 'https://mcp.example/api' },
+      bad: { cmd: 'npx' },
+      off: { command: 'x', enabled: false },
+    };
+
+    test('不等时先返回，states 说在连；连上以后工具自己进注册表', async () => {
+      const gate = Promise.withResolvers<void>();
+      const connector: McpConnector = async () => {
+        await gate.promise;
+        return { tools: async () => ({ ping: fake('p') }), close: async () => {} };
+      };
+      const registry = createToolRegistry();
+      const hub = await connectMcp(servers, registry, recorder(), { connector, waitMs: 0 });
+      assert.ok(hub);
+      assert.deepEqual(hub.states(), [
+        { name: 'web', boxed: false, tools: [], state: 'connecting' },
+        { name: 'bad', boxed: false, tools: [], state: 'failed', error: '要有 command 或 url' },
+        { name: 'off', boxed: false, tools: [], state: 'disabled' },
+      ]);
+      assert.equal(registry.has('web__ping'), false);
+      gate.resolve();
+      await until(() => registry.has('web__ping'), '工具进来');
+      assert.deepEqual(hub.states()[0], { name: 'web', boxed: false, state: 'connected', tools: ['web__ping'] });
+      await hub.close();
+    });
+
+    test('到点没连上：原因是中文；还在连的时候关掉，不再记', async () => {
+      const logger = recorder();
+      const slow = { web: { url: 'https://mcp.example/api', timeoutMs: 1000 } };
+      const hub = await connectMcp(slow, createToolRegistry(), logger, { connector: never });
+      assert.ok(hub);
+      assert.equal(hub.states()[0]?.error, '等了 1 秒没回应');
+      assert.deepEqual(logger.lines, ['warn MCP web 没连上：等了 1 秒没回应']);
+      await hub.close();
+
+      const leaving = await connectMcp(slow, createToolRegistry(), logger, { connector: never, waitMs: 0 });
+      await leaving?.close();
+      assert.equal(logger.lines.length, 1);
+    });
+  });
+
   describe('sandbox', () => {
     test('打开后 stdio 服务器经沙箱程序启动：交给 ctx-mcp 的是改写后的命令，里面的进程照常应答', async () => {
       const { home, config, sandboxOptions } = setup({
@@ -426,6 +475,34 @@ describe('brain/mcp', () => {
       }
     });
 
+    test('总开关没开，服务器自己写了 sandbox：只有它进沙箱，按它写的放行', async () => {
+      const { config, sandboxOptions } = setup({ enabled: false, command: 'fake-srt.mjs' });
+      const { seen, connector } = recordingConnector();
+      const servers = {
+        notes: { command: 'notes-mcp', sandbox: { allowedDomains: ['a.example'], allowWrite: [] } },
+        plain: { command: 'plain-mcp' },
+      };
+      const hub = await connectMcp(servers, createToolRegistry(), recorder(), {
+        connector,
+        sandbox: { ...sandboxOptions, config: config.sandbox },
+      });
+      assert.ok(hub);
+      assert.deepEqual(
+        hub.states().map(({ name, boxed }) => [name, boxed]),
+        [
+          ['notes', true],
+          ['plain', false],
+        ],
+      );
+      const notes = seen['notes'];
+      assert.ok(notes && 'command' in notes);
+      assert.equal(notes.command, fakeSrt);
+      const settings = JSON.parse(readFileSync(notes.args?.[1] ?? '', 'utf8'));
+      assert.deepEqual(settings.network.allowedDomains, ['a.example']);
+      assert.deepEqual(seen['plain'], { command: 'plain-mcp' });
+      await hub.close();
+    });
+
     test('沙箱程序找不到：要包的服务器都不启动，记一行，不退回到不加沙箱；url 的和豁免的照常连', async () => {
       const { config, sandboxOptions } = setup({ enabled: true, command: 'no-such-srt' });
       const { seen, connector } = recordingConnector();
@@ -438,8 +515,9 @@ describe('brain/mcp', () => {
       assert.deepEqual(Object.keys(seen).toSorted(), ['via', 'web']);
       assert.deepEqual(
         logger.lines.filter((line) => line.startsWith('warn')),
-        ['warn 沙箱程序 no-such-srt 找不到，sandbox.enabled 打开了，这些 MCP 不启动：boxed'],
+        ['warn 沙箱程序 no-such-srt 找不到，这些 MCP 要进沙箱，不启动：boxed'],
       );
+      assert.equal(hub.states().find((item) => item.name === 'boxed')?.error, '沙箱程序 no-such-srt 找不到');
       await hub.close();
     });
 
@@ -460,9 +538,7 @@ describe('brain/mcp', () => {
         assert.deepEqual(Object.keys(seen).toSorted(), ['via', 'web']);
         assert.deepEqual(
           logger.lines.filter((line) => line.startsWith('warn')),
-          [
-            `warn sandbox.policy 的文件 ${join(home, policy)} ${reason}，sandbox.enabled 打开了，这些 MCP 不启动：boxed`,
-          ],
+          [`warn sandbox.policy 的文件 ${join(home, policy)} ${reason}，这些 MCP 要进沙箱，不启动：boxed`],
         );
         await hub.close();
       }

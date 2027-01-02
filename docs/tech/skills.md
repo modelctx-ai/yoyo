@@ -67,7 +67,7 @@ Skill 照 [Agent Skills 规范](https://agentskills.io/specification)。怎么�
 
 # 开关
 
-`skills.enabled` 改了要重建；`skills.disabled` 就地生效，两项都只有主人能改。`yoyo skill on`、`off` 改的就是 `skills.disabled`，和工作台、`yoyo config` 走同一条路，能撤销。[^settings] [^commands]
+`skills.enabled` 改了要重建；`skills.disabled` 就地生效，两项都只有主人能改。`yoyo skill on`、`off` 和工作台的「能力」改的就是 `skills.disabled`，和工作台、`yoyo config` 走同一条路，能撤销。[^settings] [^commands]
 
 [^skills]: Skill 接线
 [^container]: 组装根
