@@ -119,7 +119,7 @@ function factRows(facts: readonly MemoryFact[], terms: readonly string[]): strin
 
 function scheduleRows(items: readonly ScheduleItem[], terms: readonly string[]): string[] {
   return items
-    .filter((item) => matches(item.title, terms))
+    .filter((item) => matches(`${item.title}\n${item.goal ?? ''}`, terms))
     .map((item) => {
       const when = item.repeat ? (REPEATS[item.repeat] ?? item.repeat) : (item.date ?? '');
       return `${item.id}\t${when} ${item.time}\t${item.enabled ? item.kind : '关着'}\t${item.title}`;

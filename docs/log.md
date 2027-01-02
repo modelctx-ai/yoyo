@@ -2,6 +2,7 @@
 
 ## 2027-01-02
 
+* **更新** 日程能到点开子任务（0.2.7）：[子任务](tech/tasks.md)加「日程到点开的」，写明为什么当天都补、上一次没完不再开、子 agent 不能加这种日程；[日常使用](product/usage.md)加「到点让 yoyo 去做」；[功能介绍](product/overview.md)、README、[运行时原则](tech/runtime-principles.md)、[架构](tech/architecture.md)、[管理页](tech/web.md)跟上。
 * **更新** 远程 MCP 服务器的登录（0.2.6）：[配置](product/configuration.md)加「登录 MCP 服务器」，[日常使用](product/usage.md)、[数据](product/data.md)跟上；[架构](tech/architecture.md)加「登录远程 MCP 服务器」，写明和 ctx 怎么分工、令牌为什么封在文件里而密钥放钥匙串、防什么不防什么；[管理页](tech/web.md)加 `login` 接口，写明 `/oauth/callback` 为什么不查令牌；[开发](tech/development.md)的 CI 加在 macOS 上试钥匙串。
 * **更新** MCP 服务器中途要主人填东西（0.2.5）：[架构](tech/architecture.md)加「MCP 服务器中途要主人填」，写明为什么不停下这一轮等、为什么和批准请求记在一起、什么时候作废；[读写文件和跑命令](tech/files.md)指过去；[管理页](tech/web.md)的 `approvals` 接口、[工作台](tech/workbench.md)的「待批准」、[配置](product/configuration.md)和[日常使用](product/usage.md)跟上。
 * **更新** MCP 工具也能先问（0.2.4）：[配置](product/configuration.md)加「哪些 MCP 工具先问你」，[日常使用](product/usage.md)跟上；[架构](tech/architecture.md)加「MCP 工具先问」，写明包在 hub 外面的那一层、为什么不用 ctx 的 `permissions`；[读写文件和跑命令](tech/files.md)指过去；[管理页](tech/web.md)的 `abilities`、`mcp` 接口和热加载跟上。

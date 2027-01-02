@@ -13,6 +13,7 @@ import type {
   Artifact,
   CriterionCheck,
   Line,
+  ScheduleItem,
   Todo,
   TodoState,
 } from '../../kernel/types.ts';
@@ -96,6 +97,27 @@ export function createAgentTask(repos: TaskRepos, input: NewTask, now: Date, age
   const task = repos.agentTasks.create({ title, goal, criteria, agent, origin: input.origin }, now.getTime());
   repos.activity.record({ type: 'task-add', id: task.id, title, agent, origin: input.origin });
   return task;
+}
+
+/** 这条日程开的子任务，`origin` 都是它。 */
+export function scheduleOrigin(id: string): string {
+  return `schedule:${id}`;
+}
+
+/**
+ * 日程到点：开一个子任务去做。上一次开的还没完（还在做、在等主人回答）就不再开，免得一天天堆起来，返回那一个。
+ */
+export function startScheduled(
+  repos: TaskRepos,
+  item: ScheduleItem,
+  now: Date,
+): { readonly task: AgentTask; readonly started: boolean } {
+  const origin = scheduleOrigin(item.id);
+  const open = repos.agentTasks.list({ states: ['queued', 'running', 'waiting'], limit: 500 });
+  const last = open.find((task) => task.origin === origin);
+  if (last) return { task: last, started: false };
+  const input = { title: item.title.slice(0, TITLE_MAX), goal: item.goal ?? item.title.slice(0, GOAL_MAX), origin };
+  return { task: createAgentTask(repos, input, now), started: true };
 }
 
 function found(repos: TaskRepos, id: number): AgentTask {

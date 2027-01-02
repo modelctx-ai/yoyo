@@ -413,7 +413,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
       name: 'alarm',
       summary: '闹钟和周期性日程',
       detail:
-        '到点后 15 分钟内说一次。repeat 可以是 daily、weekdays、weekly；edit 的 --repeat none 是改成一次性（要同时给 --date）。pause 暂停的日程到点不响，list 里标「暂停中」，resume 恢复。',
+        '到点后 15 分钟内说一次。--kind work 是让 yoyo 自己去做：到点开一个子任务，--goal 写清楚做什么，不写就照标题；当天晚些时候才开机也会补。repeat 可以是 daily、weekdays、weekly；edit 的 --repeat none 是改成一次性（要同时给 --date）。pause 暂停的日程到点不响，list 里标「暂停中」，resume 恢复。',
       verbs: [
         {
           name: 'list',
@@ -431,7 +431,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
         {
           name: 'add',
           summary: '新增闹钟或任务',
-          flags: ['title', 'time', 'repeat', 'date', 'weekday', 'kind'],
+          flags: ['title', 'time', 'repeat', 'date', 'weekday', 'kind', 'goal'],
           run(flags) {
             const weekday = flagText(flags, 'weekday');
             const item = addSchedule(
@@ -442,7 +442,8 @@ export function buildDomains(env: CommandEnv): Domain[] {
                 date: flagText(flags, 'date'),
                 repeat: flagText(flags, 'repeat') || null,
                 weekday: weekday === undefined ? undefined : Number(weekday),
-                kind: flagText(flags, 'kind') || 'alarm',
+                kind: flagText(flags, 'kind') || (flagText(flags, 'goal') ? 'work' : 'alarm'),
+                goal: flagText(flags, 'goal'),
               },
               env.now(),
             );
@@ -453,7 +454,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
           name: 'edit',
           summary: '改一条日程：写哪项改哪项，其余不动',
           usage: '<编号>',
-          flags: ['title', 'time', 'repeat', 'date', 'weekday', 'kind'],
+          flags: ['title', 'time', 'repeat', 'date', 'weekday', 'kind', 'goal'],
           run(flags, args) {
             const weekday = flagText(flags, 'weekday');
             const repeat = flagText(flags, 'repeat');
@@ -464,9 +465,10 @@ export function buildDomains(env: CommandEnv): Domain[] {
               repeat: repeat === undefined ? undefined : repeat === 'none' ? null : repeat,
               weekday: weekday === undefined ? undefined : Number(weekday),
               kind: flagText(flags, 'kind'),
+              goal: flagText(flags, 'goal'),
             };
             const id = scheduleId(args);
-            const item = updateSchedule(env.repos(), id, patch);
+            const item = updateSchedule(env.repos(), id, patch, env.now());
             if (!item) throw new Error(`没有这条日程：${id}`);
             env.out(`${item.kind}\t${item.time}\t${item.title}`);
           },
@@ -486,7 +488,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
           summary: '恢复暂停的日程',
           run(_flags, args) {
             const id = scheduleId(args);
-            const item = resumeSchedule(env.repos(), id);
+            const item = resumeSchedule(env.repos(), id, env.now());
             if (!item) throw new Error(`没有这条日程：${id}`);
             env.out(`已恢复\t${item.title}\t${item.id}`);
           },

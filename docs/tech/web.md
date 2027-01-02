@@ -101,7 +101,7 @@ sources:
 | `PUT /api/memory/core` | 改画像：`{ text }`，去掉首尾空白，最多 4000 字；记 `memory-core-edit` |
 | `DELETE /api/memory/facts/:id` | 真删除一条事实，画像的历史版本一起删掉、按剩下的事实重写；记 `memory-forget` |
 | `DELETE /api/memory/rules/:id` | 规矩退役；记 `memory-retire` |
-| `GET`、`POST /api/alarms`，`PATCH`、`DELETE /api/alarms/:id` | 日程：列、加、改、删；删记 `schedule-remove`。`PATCH` 正文里写了的项才改：`title`、`time`、`date`、`repeat`（`null` 是改成一次性，要有日期）、`weekday`、`kind`、`enabled`（`false` 暂停、`true` 恢复），规则和校验同 `addSchedule`（`updateSchedule`）；改了时间、日期、重复、星期几的清掉「最近响过」的记号，新时间当天照样响；记 `schedule-edit`（带改了哪几项）、`schedule-pause`、`schedule-resume`，什么都没变不记。类型不对、填错回 400，没有这条 404，回改好的这一条 |
+| `GET`、`POST /api/alarms`，`PATCH`、`DELETE /api/alarms/:id` | 日程：列、加、改、删；删记 `schedule-remove`。`PATCH` 正文里写了的项才改：`title`、`time`、`date`、`repeat`（`null` 是改成一次性，要有日期）、`weekday`、`kind`、`goal`（`kind` 是 `work` 才留）、`enabled`（`false` 暂停、`true` 恢复），规则和校验同 `addSchedule`（`updateSchedule`）；改了时间、日期、重复、星期几的清掉「最近响过」的记号，新时间当天照样响；记 `schedule-edit`（带改了哪几项）、`schedule-pause`、`schedule-resume`，什么都没变不记。类型不对、填错回 400，没有这条 404，回改好的这一条。列表里 `work` 的带最近一次开的子任务 `task: { id, state }` |
 | `GET`、`POST /api/contacts`，`DELETE /api/contacts/:id` | 联系人：列、加、删；删记 `contact-remove` |
 | `POST /api/actions/whisper`、`/listen` | 写进收件箱，下一拍做 |
 | `GET /api/abilities` | 「能力」页：`tools`（`llm.tools`）、`servers`、`skills`、`broken`（用不了的 Skill 和原因）、`skillsOn`、`skillsDir`、`canReveal`。`servers` 列的是 `config.json` 里现在写着的，不带 `env`、`headers`；`state` 是 `connected`、`failed`（带 `error`，要登录的带 `loginRequired`）、`disabled`、`pending`（在连，或者刚改过、还没换上）、`off`（`llm.tools` 关着）；`tools` 每项是原名、`readOnly` 和现在算出来的 `permission` |

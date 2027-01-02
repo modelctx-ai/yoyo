@@ -210,6 +210,7 @@ form.inline input[name="title"], form.inline input[name="name"], form.inline inp
 .serverform .check { flex-direction: row; align-items: center; gap: 8px; }
 .serverform .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 .serverform textarea { min-height: 64px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+form.inline textarea { flex: 1 1 100%; min-height: 60px; }
 form.inline.editing { border-top: 1px solid var(--line); background: var(--accent-soft); margin: 0 -18px; padding: 12px 18px; }
 form.inline.editing input[name="title"] { flex: 1 1 200px; }
 .setgroup { border-top: 1px solid var(--line); padding: 6px 0 8px; }
@@ -584,16 +585,18 @@ function eventRow(kind, iconName, what, detail, tail, text, onclick) {
   return h("button", { class: "event link " + kind, type: "button", "data-text": text, onclick: onclick }, parts);
 }
 
+function bySchedule(origin) { return String(origin).indexOf("schedule:") === 0; }
+
 function alarmCard(event) {
   var repeat = REPEATS[event.repeat] || "一次";
-  var what = "记下了" + (event.kind === "task" ? "任务" : "闹钟") + "：" + (event.title || "");
-  return eventRow("alarm", "alarm", what, repeat + " " + (event.time || "") + " · 桌宠到点提醒", null, event.title || "", null);
+  var what = "记下了" + (event.kind === "task" ? "任务" : event.kind === "work" ? "要做的事" : "闹钟") + "：" + (event.title || "");
+  return eventRow("alarm", "alarm", what, repeat + " " + (event.time || "") + (event.kind === "work" ? " · yoyo 到点去做" : " · 桌宠到点提醒"), null, event.title || "", null);
 }
 
 /** 子任务派出去的那一刻：还在做就带上进度 */
 function taskAddedCard(event) {
   var task = taskIndex[event.id];
-  var who = event.origin === "main" ? "派了子任务" : "开了子任务";
+  var who = event.origin === "main" ? "派了子任务" : bySchedule(event.origin) ? "到点开了子任务" : "开了子任务";
   var tail = task && task.state === "running" && task.progress.total ? task.progress.done + "/" + task.progress.total + " 在做" : task ? TASK_STATES[task.state] : "";
   return eventRow("task", "task", who + " #" + event.id + "「" + (event.title || "") + "」", "在后台做，做完结果会回到这里", tail, event.title || "", function () { openTaskView(event.id); });
 }
@@ -849,9 +852,13 @@ function alarmRow(item) {
   var node = h("div", { class: "row alarm" + (item.enabled ? "" : " paused") }, [
     h("div", { class: "who", text: item.time }),
     h("div", { class: "main", text: item.title + (item.kind === "task" ? "（任务）" : "") }),
+    item.kind === "work" ? h("span", { class: "tag work", text: "yoyo 做" }) : null,
     item.enabled ? null : h("span", { class: "tag", text: "暂停中" }),
     h("div", { class: "side-note", text: alarmOn(item) }),
-    h("div", { class: "acts" }, [edit, pause, remove]),
+    h("div", { class: "acts" }, [
+      item.task ? h("button", { class: "plain mini", type: "button", text: "上次：" + TASK_STATES[item.task.state], onclick: function () { openTaskView(item.task.id); } }) : null,
+      edit, pause, remove,
+    ]),
   ]);
   edit.addEventListener("click", function () {
     var form = alarmEditor(item, function () { form.replaceWith(node); }, reload);
@@ -860,6 +867,9 @@ function alarmRow(item) {
   });
   return node;
 }
+
+var KINDS = [["alarm", "闹钟"], ["task", "任务"], ["work", "让 yoyo 做"]];
+var GOAL_HINT = "要做什么、交什么，不写就照标题做";
 
 function choices(select, pairs, value) {
   pairs.forEach(function (pair) { select.appendChild(h("option", { value: pair[0], text: pair[1] })); });
@@ -876,21 +886,25 @@ function alarmEditor(item, cancel, saved) {
   var date = h("input", { name: "date", type: "date", value: item.date || "", "aria-label": "日期" });
   var weekday = choices(h("select", { name: "weekday", "aria-label": "星期" }),
     [[1, "周一"], [2, "周二"], [3, "周三"], [4, "周四"], [5, "周五"], [6, "周六"], [0, "周日"]], item.weekday === null ? 1 : item.weekday);
-  var kind = choices(h("select", { name: "kind", "aria-label": "类型" }), [["alarm", "闹钟"], ["task", "任务"]], item.kind);
+  var kind = choices(h("select", { name: "kind", "aria-label": "类型" }), KINDS, item.kind);
+  var goal = h("textarea", { name: "goal", rows: "2", placeholder: GOAL_HINT, "aria-label": "要做什么" });
+  goal.value = item.goal || "";
   var save = h("button", { class: "primary", type: "submit", text: "保存" });
   var form = h("form", { class: "inline editing" }, [
-    title, time, repeat, date, weekday, kind, save,
+    title, time, repeat, date, weekday, kind, goal, save,
     h("button", { class: "plain", type: "button", text: "取消", onclick: cancel }),
   ]);
   function sync() {
     date.hidden = repeat.value !== "";
     weekday.hidden = repeat.value !== "weekly";
+    goal.hidden = kind.value !== "work";
   }
   repeat.addEventListener("change", sync);
+  kind.addEventListener("change", sync);
   sync();
   form.addEventListener("submit", function (event) {
     event.preventDefault();
-    var body = { title: title.value, time: time.value, kind: kind.value, repeat: repeat.value || null };
+    var body = { title: title.value, time: time.value, kind: kind.value, goal: goal.value, repeat: repeat.value || null };
     body.date = repeat.value ? null : date.value;
     body.weekday = repeat.value === "weekly" ? Number(weekday.value) : null;
     save.disabled = true;
@@ -1197,7 +1211,7 @@ var views = {
       }), "还没有");
     });
   } },
-  alarms: { title: "日程", sub: "到点由桌宠提醒；暂停的不响，留着", load: function () {
+  alarms: { title: "日程", sub: "", load: function () {
     return api("GET", "/api/alarms").then(function (items) {
       fill($("#alarm-list"), items.map(alarmRow), "还没有日程");
     });
@@ -1636,7 +1650,7 @@ function renderTask(task, artifacts) {
   var open = task.state === "queued" || task.state === "running" || task.state === "waiting";
   var origins = { main: "yoyo 派的", cli: "命令行派的", web: "工作台派的" };
   $("#title").textContent = task.title;
-  $("#subtitle").textContent = "子任务 #" + task.id + " · " + task.agent + " · " + (origins[task.origin] || task.origin) + " · " + when(task.createdAt) + (task.finishedAt ? " · 结束于 " + when(task.finishedAt) : "");
+  $("#subtitle").textContent = "子任务 #" + task.id + " · " + task.agent + " · " + (bySchedule(task.origin) ? "日程到点开的" : origins[task.origin] || task.origin) + " · " + when(task.createdAt) + (task.finishedAt ? " · 结束于 " + when(task.finishedAt) : "");
   var cancel = open ? h("button", { class: "plain", type: "button", text: "取消", onclick: confirmThen("取消子任务 #" + task.id + "？", function () {
     api("POST", "/api/tasks/" + task.id + "/cancel", {}).then(function () { toast("取消了"); views.task.load(); loadTasks(); }, fail);
   }) }) : null;
@@ -1821,7 +1835,7 @@ document.addEventListener("DOMContentLoaded", function () {
     event.preventDefault();
     var form = event.target;
     var repeat = form.repeat.value;
-    var body = { title: form.title.value, time: form.time.value, kind: form.kind.value, repeat: repeat || null };
+    var body = { title: form.title.value, time: form.time.value, kind: form.kind.value, goal: form.goal.value, repeat: repeat || null };
     if (!repeat) body.date = form.date.value;
     if (repeat === "weekly") body.weekday = Number(form.weekday.value);
     api("POST", "/api/alarms", body).then(function () { form.reset(); syncRepeat(); views.alarms.load(); }, fail);
@@ -1830,8 +1844,10 @@ document.addEventListener("DOMContentLoaded", function () {
     var form = $("#alarm-form");
     form.date.hidden = form.repeat.value !== "";
     form.weekday.hidden = form.repeat.value !== "weekly";
+    form.goal.hidden = form.kind.value !== "work";
   }
   $("#alarm-form").repeat.addEventListener("change", syncRepeat);
+  $("#alarm-form").kind.addEventListener("change", syncRepeat);
   syncRepeat();
   $("#server-new").addEventListener("click", function () {
     $("#server-form").hidden = false;
@@ -1952,7 +1968,7 @@ const BODY = String.raw`
     <section class="view scroll" id="alarms"><div class="page">
       <div class="panel">
         <form class="inline" id="alarm-form">
-          <input name="title" placeholder="提醒什么" required>
+          <input name="title" placeholder="什么事" required>
           <input name="time" type="time" required>
           <select name="repeat" aria-label="重复">
             <option value="">一次</option>
@@ -1965,7 +1981,8 @@ const BODY = String.raw`
             <option value="1">周一</option><option value="2">周二</option><option value="3">周三</option>
             <option value="4">周四</option><option value="5">周五</option><option value="6">周六</option><option value="0">周日</option>
           </select>
-          <select name="kind" aria-label="类型"><option value="alarm">闹钟</option><option value="task">任务</option></select>
+          <select name="kind" aria-label="类型"><option value="alarm">闹钟</option><option value="task">任务</option><option value="work">让 yoyo 做</option></select>
+          <textarea name="goal" rows="2" placeholder="要做什么、交什么，不写就照标题做" aria-label="要做什么"></textarea>
           <button class="primary" type="submit">添加</button>
         </form>
         <div id="alarm-list"></div>

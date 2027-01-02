@@ -16,7 +16,15 @@ import { AnswerError, ApprovalError, decideApproval } from '../features/approval
 import { questionFields, questionOf } from '../features/approvals/questions.ts';
 import { artifactView, removeArtifact } from '../features/tasks/artifacts.ts';
 import type { AgentProfile } from '../features/tasks/agents.ts';
-import { TaskError, answerTask, cancelAgentTask, createAgentTask, isOpen, progress } from '../features/tasks/tasks.ts';
+import {
+  TaskError,
+  answerTask,
+  cancelAgentTask,
+  createAgentTask,
+  isOpen,
+  progress,
+  scheduleOrigin,
+} from '../features/tasks/tasks.ts';
 import { paceNote, type PaceDecision, type PaceOptions } from '../kernel/pace.ts';
 import type { AgentTask, Approval, Artifact } from '../kernel/types.ts';
 import type { Paths } from '../app/paths.ts';
@@ -478,6 +486,16 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
     return page(await deps.context.entries());
   }
 
+  /** 让 yoyo 做的带上最近一次开的子任务，页面上点得过去。 */
+  function alarms(): unknown {
+    const items = repos.schedule.list();
+    const tasks = items.some((item) => item.kind === 'work') ? repos.agentTasks.list({ limit: 500 }) : [];
+    return items.map((item) => {
+      const last = tasks.find((task) => task.origin === scheduleOrigin(item.id));
+      return last ? { ...item, task: { id: last.id, state: last.state } } : item;
+    });
+  }
+
   function addAlarm(body: unknown): unknown {
     const weekday = field(body, 'weekday');
     try {
@@ -490,6 +508,7 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
           repeat: text(body, 'repeat') || null,
           weekday: typeof weekday === 'number' ? weekday : undefined,
           kind: text(body, 'kind') || 'alarm',
+          goal: text(body, 'goal'),
         },
         now(),
       );
@@ -509,6 +528,7 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
       date: 'string?',
       repeat: 'string?',
       weekday: 'number?',
+      goal: 'string?',
       enabled: 'boolean',
     } as const;
     const names = { string: '要是一段文字', number: '要是一个数', boolean: '只能是 true 或 false' };
@@ -522,7 +542,7 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
       else throw new RequestError(`${name} ${names[base]}`);
     }
     try {
-      return removed(updateSchedule(repos, id, patch), '条日程');
+      return removed(updateSchedule(repos, id, patch, now()), '条日程');
     } catch (error) {
       if (error instanceof RequestError) throw error;
       throw new RequestError(error instanceof Error ? error.message : String(error));
@@ -719,7 +739,7 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
       if (method === 'DELETE' && parts.length === 4 && parts[1] === 'memory' && parts[2] === 'rules') {
         return ok(await retireRule(id));
       }
-      if (route === 'GET /api/alarms') return ok(repos.schedule.list());
+      if (route === 'GET /api/alarms') return ok(alarms());
       if (route === 'POST /api/alarms') return ok(addAlarm(body));
       if (method === 'PATCH' && parts.length === 3 && parts[1] === 'alarms') return ok(editAlarm(id, body));
       if (method === 'DELETE' && parts.length === 3 && parts[1] === 'alarms') {

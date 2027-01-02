@@ -57,6 +57,7 @@ describe('createRepos', () => {
       repeat: 'daily',
       weekday: null,
       enabled: true,
+      goal: null,
       lastFired: null,
     };
     const once: ScheduleItem = {
@@ -68,6 +69,7 @@ describe('createRepos', () => {
       repeat: null,
       weekday: null,
       enabled: false,
+      goal: null,
       lastFired: null,
     };
     const weekly: ScheduleItem = { ...daily, id: 's_3', title: '周会', time: '10:00', repeat: 'weekly', weekday: 1 };
@@ -79,7 +81,7 @@ describe('createRepos', () => {
     repos.schedule.markFired('s_1', '2026-10-23T18:00');
     assert.deepEqual(repos.schedule.list(), [once, weekly, { ...daily, lastFired: '2026-10-23T18:00' }]);
 
-    const moved = { ...weekly, title: '开周会', time: '11:00', enabled: false, lastFired: null };
+    const moved = { ...weekly, goal: '写议程', title: '开周会', time: '11:00', enabled: false, lastFired: null };
     assert.equal(repos.schedule.update(moved), true);
     assert.equal(repos.schedule.update({ ...moved, id: 's_none' }), false);
     assert.deepEqual(repos.schedule.list(), [once, moved, { ...daily, lastFired: '2026-10-23T18:00' }]);

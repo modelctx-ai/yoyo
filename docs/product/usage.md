@@ -131,6 +131,7 @@ pnpm yoyo alarm add --title 喝水 --time 15:30 --repeat daily
 pnpm yoyo alarm add --title 周报 --time 18:00 --repeat weekdays --kind task
 pnpm yoyo alarm add --title 周会 --time 10:00 --repeat weekly --weekday 1
 pnpm yoyo alarm add --title 开会 --time 09:30 --date 2026-10-24
+pnpm yoyo alarm add --title 整理邮件 --time 09:00 --repeat daily --goal "列出今天要回的邮件，挑三封最要紧的"   # 到点自己去做
 pnpm yoyo alarm edit <编号> --time 16:00 --title 喝温水   # 写哪项改哪项，其余不动
 pnpm yoyo alarm pause <编号>                              # 暂停：到点不响，留着
 pnpm yoyo alarm resume <编号>
@@ -139,6 +140,15 @@ pnpm yoyo alarm resume <编号>
 `alarm list` 每行最后是编号，暂停的行尾写「暂停中」。`edit` 的 `--repeat none` 是改成一次性，要同时给 `--date`。跟 yoyo 说「把喝水提醒改到四点」「先暂停周会提醒」也行（`llm.tools` 打开时）。
 
 `--repeat` 可以是 `daily`、`weekdays`、`weekly`；不写 `--repeat` 就用 `--date` 定某一天。`--kind task` 到点先说「到点了。」。
+
+### 到点让 yoyo 去做
+
+跟 yoyo 说「每天 9 点帮我整理日历和未读邮件」，或者在工作台「日程」里把类型选成「让 yoyo 做」，写清楚要做什么、交什么；不写就照标题做。到点开一个[子任务](#子任务)，不出声，做完由桌宠说给你听，全文在工作台里；日程那一行的「上次：做完」点得过去。
+
+* 要打开 `llm.tools` 和 `tasks.enabled`，配好模型。没开的话到点只说一句做不了。
+* 看日历、邮件要先接上对应的 MCP 服务器，见[接 MCP 服务器](configuration.md#接-mcp-服务器)。要先问你的工具照样停在「待批准」里等你。
+* 当天晚些时候才开机也会补上；一整天没开机就跳过。刚加的时候今天那个点已经过了，从下一次开始。
+* 上一次开的还没做完（例如在等你回答），这一次不再开。
 
 ## 联系人
 
