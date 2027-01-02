@@ -41,6 +41,28 @@ const fake = (text: string) => tool({ description: text, inputSchema: z.object({
 /** 一直连不上的服务器。 */
 const never: McpConnector = () => new Promise(() => {});
 
+/** 三个工具的服务器：说了只读的、没说的、要关掉的。调了记在 `ran`。 */
+function mailbox() {
+  const ran: string[] = [];
+  const make = (name: string, readOnlyHint?: boolean) => ({
+    ...tool({
+      description: `${name}。`,
+      inputSchema: z.object({}),
+      execute: async (input) => {
+        ran.push(`${name} ${JSON.stringify(input)}`);
+        return `${name} 好了`;
+      },
+    }),
+    metadata: { toolName: name, ...(readOnlyHint === undefined ? {} : { annotations: { readOnlyHint } }) },
+  });
+  const connector: McpConnector = async () => ({
+    tools: async () => ({ list: make('list', true), send: make('send'), wipe: make('wipe') }),
+    close: async () => {},
+  });
+  return { ran, connector };
+}
+const configured = (permissions: unknown) => ({ mail: { url: 'https://mail.example/mcp', permissions } });
+
 const fixtures = fileURLToPath(new URL('fixtures', import.meta.url));
 const fakeSrt = join(fixtures, 'fake-srt.mjs');
 const whereServer = join(fixtures, 'where-server.mjs');
@@ -383,6 +405,63 @@ describe('brain/mcp', () => {
     });
   });
 
+  describe('工具的开关', () => {
+    test('只读的直接用，要先问的只记请求，关掉的模型看不到；批准以后照原参数做一次', async () => {
+      const { ran, connector } = mailbox();
+      const asked: unknown[] = [];
+      const registry = createToolRegistry();
+      const hub = await connectMcp(configured({ '*': 'auto', wipe: 'deny' }), registry, recorder(), {
+        connector,
+        gate: { request: (call) => (asked.push(call), '记下了') },
+      });
+      assert.ok(hub);
+      assert.deepEqual(
+        registry.list().map((item) => item.name),
+        ['mail__list', 'mail__send'],
+      );
+      assert.equal(registry.get('mail__list')?.description, 'list。');
+      assert.match(registry.get('mail__send')?.description ?? '', /^send。要主人在工作台里批准/);
+      assert.equal((await hub.tools()).length, 2);
+
+      const at = { session: 's', runId: 'r' };
+      assert.deepEqual(await hub.execute({ id: '1', name: 'mail__list', input: {} }, at), {
+        type: 'text',
+        text: 'list 好了',
+      });
+      const input = { to: 'a@example.com', body: '字'.repeat(60) };
+      assert.deepEqual(await hub.execute({ id: '2', name: 'mail__send', input }, at), { type: 'text', text: '记下了' });
+      assert.equal((await hub.execute({ id: '3', name: 'mail__wipe', input: {} }, at)).type, 'error');
+      assert.deepEqual(ran, ['list {}']);
+      const summary = `用 mail 的 send：to a@example.com，body ${'字'.repeat(40)}…`;
+      assert.deepEqual(asked, [{ tool: 'mail__send', input, summary, session: 's', runId: 'r' }]);
+
+      assert.equal(await hub.action('mail__send')?.perform(input), 'send 好了');
+      assert.deepEqual(ran.slice(1), [`send ${JSON.stringify(input)}`]);
+      assert.equal(await hub.action('mail__wipe')?.perform({}), '没做成：这个工具后来关掉了');
+      assert.equal(hub.action('bash'), undefined);
+      await hub.close();
+    });
+
+    test('没写就照旧全给；开关改了不用重连，没接批准的地方只拒绝', async () => {
+      const { ran, connector } = mailbox();
+      const registry = createToolRegistry();
+      let current = configured(undefined);
+      const hub = await connectMcp(current, registry, recorder(), { connector, current: () => current });
+      assert.ok(hub);
+      assert.equal(registry.size, 3);
+      current = configured({ list: 'deny', send: '写错了' });
+      hub.repermit();
+      assert.deepEqual(
+        registry.list().map((item) => item.name),
+        ['mail__send', 'mail__wipe'],
+      );
+      assert.equal(hub.permission('mail__send'), 'ask');
+      assert.equal((await hub.execute({ id: '1', name: 'mail__send', input: {} }, { session: 's' })).type, 'error');
+      assert.deepEqual(ran, []);
+      await hub.close();
+    });
+  });
+
   describe('在后台连', () => {
     const servers = {
       web: { url: 'https://mcp.example/api' },
@@ -407,7 +486,12 @@ describe('brain/mcp', () => {
       assert.equal(registry.has('web__ping'), false);
       gate.resolve();
       await until(() => registry.has('web__ping'), '工具进来');
-      assert.deepEqual(hub.states()[0], { name: 'web', boxed: false, state: 'connected', tools: ['web__ping'] });
+      assert.deepEqual(hub.states()[0], {
+        name: 'web',
+        boxed: false,
+        state: 'connected',
+        tools: [{ name: 'ping', readOnly: false }],
+      });
       await hub.close();
     });
 

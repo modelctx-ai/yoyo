@@ -31,6 +31,9 @@ sources:
   - id: mcp
     resource: src/brain/mcp.ts
     title: MCP 接线
+  - id: permit
+    resource: src/brain/mcp-permissions.ts
+    title: MCP 工具的开关
   - id: sandbox
     resource: src/brain/sandbox.ts
     title: MCP 沙箱
@@ -105,7 +108,7 @@ flowchart TB
 | `src/ports` | 外部能力的接口：`WhisperPacer`（说完一句以后隔多久说下一句）、`PetHost`（舞台加对话记忆、工作状态、菜单、气泡、对话渠道）、`Synthesizer`、`SpeechEnhancer`（语音的后处理：给定稿的回复加标记）、`AudioPlayer`、`Recorder`、`Transcriber`、`SfxPlayer`、`Clipboard`、`UrlOpener`（macOS 上还能在访达里显示）、`WebSearch`、`Repos`、`ArtifactFiles`（交付物的文件）、`Logger` |
 | `src/app/config.ts`、`paths.ts`、`log.ts`、`warnings.ts`、`mcp-servers.ts` | 配置结构（zod，缺省值都在这里，和旧版一样宽松：写错按缺省值）、所有读写位置（`YOYO_HOME`、`YOYO_CONFIG`、`YOYO_HOTKEY`、`YOYO_PLAY` 可换，`YOYO_APP` 指出所在的 yoyo.app）、日志、只去掉 node:sqlite 那条 ExperimentalWarning 的过滤、加停删 MCP 服务器（工作台和命令行共用） |
 | `src/features` | 一个功能一个目录：`whisper`（预制台词和 3 小时窗口）、`weather`、`alarms`、`memes`、`contacts`、`clipboard`、`listen`（听写规则和确认页）、`search`（像不像提问）、`approvals`（批准请求的规则和文字）、`tasks`（子任务的规则：开、拆 todo、标状态、交文件、交结果，和给人、给模型看的文字；子 agent 类型）、`files`（读写文件能碰哪里） |
-| `src/brain` | ctx 接线：`context.ts`（会话、投影、旧库迁移、写入）、`sources.ts`、`memory.ts`（记忆：存储、来源、读到的日志、决策和提取模型）、`system-one.ts`（System One 模型怎么按配置造，记忆和间隔共用）、`pace.ts`（碎碎念的间隔：固定的和决策模型挑档的两种间隔员）、`prompts.ts`、`agents.ts`（各个 agent 的配置）、`compose.ts`（拼一轮的请求、经编排器跑、解析成台词）、`enhance.ts`（语音的后处理：给要念的回复加情绪标记）、`files.ts`（读、写、改文件三个工具）、`action.ts`（四个工具共用的动作和 `allow`、`ask`、`deny` 的接法）、`approvals.ts`（开关是 `ask` 时记批准请求）、`bash.ts`（跑命令的 `bash` 工具，经沙箱程序，见[读写文件和跑命令](files.md)）、`sandbox-check.ts`（真的跑几条命令，看沙箱拦不拦得住）、`harness.ts`（跑一轮的 harness，和给工作台流式回复取文字增量的 `tapDeltas`）、`model.ts`、`tools.ts`、`settings.ts`（yoyo 自己改配置的三个工具）、`skills.ts`（从哪些目录找 Skill、哪些关掉，见 [Skill](skills.md)）、`mcp.ts`、`sandbox.ts`（stdio 的 MCP 服务器和 `bash` 经沙箱程序启动）、`channel.ts` |
+| `src/brain` | ctx 接线：`context.ts`（会话、投影、旧库迁移、写入）、`sources.ts`、`memory.ts`（记忆：存储、来源、读到的日志、决策和提取模型）、`system-one.ts`（System One 模型怎么按配置造，记忆和间隔共用）、`pace.ts`（碎碎念的间隔：固定的和决策模型挑档的两种间隔员）、`prompts.ts`、`agents.ts`（各个 agent 的配置）、`compose.ts`（拼一轮的请求、经编排器跑、解析成台词）、`enhance.ts`（语音的后处理：给要念的回复加情绪标记）、`files.ts`（读、写、改文件三个工具）、`action.ts`（四个工具共用的动作和 `allow`、`ask`、`deny` 的接法）、`approvals.ts`（开关是 `ask` 时记批准请求）、`bash.ts`（跑命令的 `bash` 工具，经沙箱程序，见[读写文件和跑命令](files.md)）、`sandbox-check.ts`（真的跑几条命令，看沙箱拦不拦得住）、`harness.ts`（跑一轮的 harness，和给工作台流式回复取文字增量的 `tapDeltas`）、`model.ts`、`tools.ts`、`settings.ts`（yoyo 自己改配置的三个工具）、`skills.ts`（从哪些目录找 Skill、哪些关掉，见 [Skill](skills.md)）、`mcp.ts`、`mcp-permissions.ts`（MCP 工具的 `allow`、`ask`、`deny`）、`sandbox.ts`（stdio 的 MCP 服务器和 `bash` 经沙箱程序启动）、`channel.ts` |
 | `src/adapters` | 端口的实现：`dsh-pet`（`patch.ts` 给打了补丁的桌宠排菜单）、`console`、`voice`（Fish Audio、afplay 和边收边播的 `play.swift`、ffmpeg、whisper.cpp、配音；没配语音、不是 macOS 时用 `silent.ts` 的静音实现）、`platform`（pbpaste、open、按键助手，别的系统用 `noop`）、`search`（anysearch） |
 | `src/storage` | `~/.yoyo/yoyo.db`：建表、旧 JSON 的一次性导入、`Repos` 的实现；`artifacts.ts` 是交付物的文件（`~/.yoyo/artifacts/`） |
 | `src/runtime` | `orchestrator.ts`（编排器：实现 ctx 的 `Orchestrator`，加上拍子、让路、收件箱、到点，碎碎念和听一句两段流程）、`tasks.ts`（子任务：后台同时做几件，结果写回主线程，见[子任务](tasks.md)）、`approvals.ts`（批准以后照做、结果交回主线程或等批准的子任务，见[先问](files.md#先问)）、`director.ts`（导演：说、听、提醒、预合成、压缩这些舞台动作）、`daemon.ts`（常驻进程：渠道、菜单、按键、气泡、信号）、`inbox.ts`（收件箱和 pid）、`compact.ts`、`testing.ts`（测试替身） |
@@ -440,6 +443,18 @@ registry.addTool(
 * ctx-mcp 的英文告警由 `mcpLogger` 换成一行中文（刷新工具列表失败、和已有的工具重名、收不进来、没关干净）；没连上、断开了由上面按状态记，不重复；认不出的原样记。[^mcp]
 * 每台服务器连接前才检查：没有 `command` 也没有 `url` 就记一行「MCP notes 的配置不对，要有 command 或 url，先跳过」；`type` 只认 `http`、`sse`，别的按缺省；其余字段写错当没写。
 
+## MCP 工具先问
+
+`mcpServers.<名字>.permissions` 定每个工具 `allow`、`ask`、`deny`、`auto`，怎么判断在 `mcpPermission`。[^permit] `connectMcp` 在 ctx-mcp 的 hub 外面包一层，hub 自己不知道有开关：[^mcp]
+
+* **写进注册表时**隔一层 `gatedRegistry`：`deny` 的不写，模型看不到；`ask` 的说明末尾加一句要批准。主线程和子 agent 的注册表都经过它。
+* **执行时再查一遍**：`ask` 的只经 `ApprovalGate` 记请求，`deny` 的报错。没接批准的地方（没给 `gate`）一律拒绝。
+* **批准以后**，`ApprovalRunner` 在自己的动作表里找不到就问 `mcp.action(工具名)`，照原参数调 hub。yoyo 刚重启、那台还没连上时先等第一次连完；后来改成 `deny` 的不做。
+* **改开关不重连**：`classify` 比较时去掉 `permissions`，只差它就是就地生效；每次都从 `LiveConfig` 读，`repermit` 把注册表重写一遍。
+* 转告那一轮没有主人看着，要先问的不给。
+* 不用 ctx 的 `AgentSpec.permissions`：它靠会话日志记下问和答，主线程的运行是 `record: false`；读写文件那几个工具已经有「待批准」，两套会让主人分两处批。
+* 原名和只读的标记取自 `@ai-sdk/mcp` 放在工具 `metadata` 里的 `toolName`、`annotations.readOnlyHint`。规范说注解不可信，所以只有主人写了 `auto` 才看它。
+
 ## 把 MCP 服务器关进沙箱
 
 用法和限制见[配置](../product/configuration.md#把-mcp-服务器关进沙箱)。这里写做法和理由。[^sandbox]
@@ -473,6 +488,7 @@ YOYO_HOME=/tmp/yoyo-dev YOYO_CONFIG=/tmp/yoyo-dev/config.json pnpm once
 [^harness]: Harness
 [^orchestrator]: 编排器
 [^mcp]: MCP 接线
+[^permit]: MCP 工具的开关
 [^sandbox]: MCP 沙箱
 [^channel]: 对话渠道
 [^director]: 导演

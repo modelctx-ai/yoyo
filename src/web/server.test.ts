@@ -1131,7 +1131,12 @@ describe('web 管理页：能力', () => {
     projection: yoyoProjection,
   });
   const revealed: string[] = [];
-  let state: McpServerState = { name: 'notes', state: 'connected', tools: ['notes__find'], boxed: true };
+  let state: McpServerState = {
+    name: 'notes',
+    state: 'connected',
+    tools: [{ name: 'find', readOnly: true }],
+    boxed: true,
+  };
   let web: WebServer;
 
   interface Abilities {
@@ -1175,7 +1180,18 @@ describe('web 管理页：能力', () => {
     const reply = await call('GET', '/api/abilities');
     assert.equal(JSON.stringify(reply.data).includes('k-1'), false);
     const now = reply.data as Abilities;
-    assert.deepEqual(now.servers, [{ ...state, target: 'notes-mcp' }]);
+    const tools = [{ name: 'find', readOnly: true, permission: 'allow' }];
+    assert.deepEqual(now.servers, [{ ...state, tools, target: 'notes-mcp' }]);
+
+    // 改一个工具怎么给：马上看得到，不算在换
+    const permit = (body: object) => call('PATCH', '/api/mcp/notes', body);
+    assert.equal((await permit({ tool: 'find', permission: 'ask' })).status, 200);
+    const [notes] = (await abilities()).servers;
+    assert.equal(notes?.['state'], 'connected');
+    assert.deepEqual(notes?.['tools'], [{ name: 'find', readOnly: true, permission: 'ask' }]);
+    assert.equal((await permit({ tool: 'find', permission: '随便' })).status, 400);
+    writeFileSync(paths.configFile, JSON.stringify(BEFORE));
+
     assert.deepEqual(
       now.skills.map(({ name, enabled }) => [name, enabled]),
       [['csv-report', true]],
@@ -1191,7 +1207,7 @@ describe('web 管理页：能力', () => {
     assert.deepEqual(await call('POST', '/api/mcp', body), { status: 200, data: { added: 'mail' } });
     assert.deepEqual(written()['mcpServers'], {
       ...BEFORE.mcpServers,
-      mail: { command: 'npx', args: ['-y', 'mail-mcp'], env: { TOKEN: 't-1' }, sandbox },
+      mail: { command: 'npx', args: ['-y', 'mail-mcp'], env: { TOKEN: 't-1' }, sandbox, permissions: { '*': 'auto' } },
     });
     assert.deepEqual((await abilities()).servers[1], { name: 'mail', target: 'npx -y mail-mcp', state: 'pending' });
     assert.equal((await call('POST', '/api/mcp', body)).status, 409, '重名');

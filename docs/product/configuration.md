@@ -172,6 +172,7 @@ yoyo skill off weekly-report    # 单独关掉，on 再打开，马上生效
 ```sh
 yoyo mcp add notes "npx -y notes-mcp" --domains registry.npmjs.org --write ~/.npm,~/notes
 yoyo mcp add docs https://mcp.example.com/mcp
+yoyo mcp permit mail send ask   # 这个工具先问，见下一节
 yoyo mcp list        # off、on 停和开，rm 删
 ```
 
@@ -192,6 +193,27 @@ yoyo mcp list        # off、on 停和开，rm 删
 * 工具名加服务器前缀，例如 `notes__search_notes`。
 * 一次工具调用最多等 60 秒，到点按没做成告诉模型；慢的服务器写 `"callTimeoutMs": 300000`（毫秒，`0` 是一直等）。连接加列工具最多等 60 秒（`npx` 头一次要下载），`"timeoutMs"` 同样能改。yoyo 不等它们连上就先起来，连上了工具自己进来；命令行说一句时最多等 15 秒。
 * 连不上只记一行，其余照常。用着的服务器断了（进程退出、网断了），yoyo 隔 5 秒、30 秒、2 分钟、10 分钟、10 分钟各重连一次，连上了工具就回来；都不行就不再试，重启 yoyo 再连。
+
+# 哪些 MCP 工具先问你
+
+每个工具单独定：「能力」里点开那一台的「N 个工具」，右边选**直接用**、**先问我**、**不给**，马上生效，不用重连。先问的，yoyo 调了只在「待批准」里记一条（「用 mail 的 send：to …，subject …」），点开看得到全部参数，批准了才照原样做一次，和[每次先问你](#每次先问你)一样。
+
+写在 `config.json` 里是 `mcpServers.<名字>.permissions`，键是服务器上的工具原名，`*` 管没单独写的：
+
+```json
+{
+  "mcpServers": {
+    "mail": {
+      "command": "mail-mcp",
+      "permissions": { "*": "auto", "send": "ask", "delete_all": "deny" }
+    }
+  }
+}
+```
+
+* `allow` 直接用，`ask` 先问，`deny` 不给，认不出的按 `ask`。`auto` 看服务器自己怎么标：标了只读的直接用，别的先问。
+* 在「能力」或 `yoyo mcp add` 里新加的，缺省是 `"*": "auto"`。以前加的没有这一项，照旧直接用。
+* 「只读」是服务器自己说的，信不过它就写 `"*": "ask"`。
 
 # 把 MCP 服务器关进沙箱
 
@@ -357,6 +379,7 @@ sandbox:
 * **等太久按拒绝**：`files.askTimeout` 小时（缺省 24）没批，这条过期，不做。
 * **命令也一样**：`bash` 写成 `ask`，批准了才跑，照样经沙箱。
 * 子任务里调了也一样：子任务停在「等回答」，你批准或拒绝以后它接着做；它不收一句话的回答来代替批准。
+* MCP 的工具也能先问，按工具定，见[哪些 MCP 工具先问你](#哪些-mcp-工具先问你)。
 * 转告子任务结果的那一轮、碎碎念都不会碰这些工具。
 
 # 能直接改的项

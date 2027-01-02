@@ -103,8 +103,8 @@ sources:
 | `GET`、`POST /api/alarms`，`PATCH`、`DELETE /api/alarms/:id` | 日程：列、加、改、删；删记 `schedule-remove`。`PATCH` 正文里写了的项才改：`title`、`time`、`date`、`repeat`（`null` 是改成一次性，要有日期）、`weekday`、`kind`、`enabled`（`false` 暂停、`true` 恢复），规则和校验同 `addSchedule`（`updateSchedule`）；改了时间、日期、重复、星期几的清掉「最近响过」的记号，新时间当天照样响；记 `schedule-edit`（带改了哪几项）、`schedule-pause`、`schedule-resume`，什么都没变不记。类型不对、填错回 400，没有这条 404，回改好的这一条 |
 | `GET`、`POST /api/contacts`，`DELETE /api/contacts/:id` | 联系人：列、加、删；删记 `contact-remove` |
 | `POST /api/actions/whisper`、`/listen` | 写进收件箱，下一拍做 |
-| `GET /api/abilities` | 「能力」页：`tools`（`llm.tools`）、`servers`、`skills`、`broken`（用不了的 Skill 和原因）、`skillsOn`、`skillsDir`、`canReveal`。`servers` 列的是 `config.json` 里现在写着的，不带 `env`、`headers`；`state` 是 `connected`、`failed`（带 `error`）、`disabled`、`pending`（在连，或者刚改过、还没换上）、`off`（`llm.tools` 关着） |
-| `POST /api/mcp` | 加一台：`{ name, target, env, headers, sandbox }`，`target` 是命令行或网址；重名回 409。`PATCH /api/mcp/:name` 收 `{ enabled }`，`DELETE` 删掉。都只改 `mcpServers` 这一段，记 `config-edit`，不带值 |
+| `GET /api/abilities` | 「能力」页：`tools`（`llm.tools`）、`servers`、`skills`、`broken`（用不了的 Skill 和原因）、`skillsOn`、`skillsDir`、`canReveal`。`servers` 列的是 `config.json` 里现在写着的，不带 `env`、`headers`；`state` 是 `connected`、`failed`（带 `error`）、`disabled`、`pending`（在连，或者刚改过、还没换上）、`off`（`llm.tools` 关着）；`tools` 每项是原名、`readOnly` 和现在算出来的 `permission` |
+| `POST /api/mcp` | 加一台：`{ name, target, env, headers, sandbox }`，`target` 是命令行或网址；重名回 409。`PATCH /api/mcp/:name` 收 `{ enabled }`，或者 `{ tool, permission }` 定一个工具怎么给，`DELETE` 删掉。都只改 `mcpServers` 这一段，记 `config-edit`，不带值 |
 | `PATCH /api/skills/:name` | `{ enabled }`，改 `skills.disabled`；没有这个 Skill 回 404 |
 | `POST /api/skills/reveal` | 在访达里打开放 Skill 的目录。只有 macOS 上有，别处回 503 |
 | `GET /api/config` | 打过码的整份原文、各开关的值、指纹、文件路径 |
@@ -147,7 +147,7 @@ sources:
 常驻时外层是 `supervise`：组装应用、跑常驻循环，同时每秒 `stat` 一次 `config.json`（编辑器另存再改名、管理页的原子写入都认得出）。[^supervisor]
 
 * 内容变了、读得出来、过了 `assertDirectorReady`，而且按缺省值补齐以后真的不一样（只改空白不算），才换。换法按 `classify`（`app/settings.ts`）：把补齐缺省值以后的新旧两份按叶子路径比，数组算一片叶子。[^table]
-  * 变了的叶子都归配置项表里标了 `live` 的项：就地换上。`app.reconfigure(next)` 换掉应用里 `LiveConfig` 的那一份，编排器、导演、定间隔的、管理页的状态每次用到时读现在的那份，什么都不重建，记一行「config.json 改了，就地换上：intervalSec、weather.enabled」。定间隔的跟着 `intervalSec`、`pace` 变：哪一部分变了才按新的再挑一个（`derived`）。
+  * 变了的叶子都归配置项表里标了 `live` 的项，或者是 MCP 工具的开关（`mcpServers.<名字>.permissions`）：就地换上。`app.reconfigure(next)` 换掉应用里 `LiveConfig` 的那一份，编排器、导演、定间隔的、管理页的状态每次用到时读现在的那份，什么都不重建，记一行「config.json 改了，就地换上：intervalSec、weather.enabled」。定间隔的跟着 `intervalSec`、`pace` 变：哪一部分变了才按新的再挑一个（`derived`）。
   * 有一片叶子不在表里（`mcpServers`、`context`、认不出的键、`pace.decision`），或者归 `rebuild` 的项：重建。先等主线程空下来（编排器的 `idle()`：拍子没在走，也没有右键对话、工作台聊天、桌宠自己的碎碎念在跑；子任务不算），最多等 90 秒（`REBUILD_WAIT_MS`），再中止这一代的常驻循环（它关掉应用：等正在跑的一轮、关按键助手、管理页、MCP、对话渠道），按新配置再组装一份、再跑。等的时候文件又改了，重建用最新的那份。不在表里就算重建：漏登记最多多重建一次，不会该重建的没重建。
   * 就地换上以后再重建：比的是应用现在用的那份，新的一份也带着前面就地改的。
 * 改坏了只记一行「config.json 改得不对，先接着用现在的：…」，同一个问题只记一次。

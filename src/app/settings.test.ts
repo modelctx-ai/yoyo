@@ -58,6 +58,8 @@ describe('配置项表', () => {
   });
 });
 
+const withNotes = (notes: object) => parseConfig({ ...RAW, mcpServers: { notes } });
+
 describe('classify：就地还是重建', () => {
   const base = parseConfig(RAW);
 
@@ -72,6 +74,13 @@ describe('classify：就地还是重建', () => {
       paths: ['pace.options'],
     });
     assert.equal(classify(base, parseConfig({ ...RAW, skills: { disabled: ['pdf'] } })).kind, 'live');
+  });
+
+  test('MCP 工具的开关就地生效；同时改了那台别的就重建', () => {
+    const server = { command: 'notes-mcp' };
+    const before = withNotes(server);
+    assert.equal(classify(before, withNotes({ ...server, permissions: { send: 'ask' } })).kind, 'live');
+    assert.equal(classify(before, withNotes({ command: 'other', permissions: { send: 'ask' } })).kind, 'rebuild');
   });
 
   test('有一项要重建、或者不在表里（MCP 服务器、认不出的键、决策模型），就是 rebuild', () => {

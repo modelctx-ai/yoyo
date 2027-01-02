@@ -33,7 +33,7 @@ import {
   type EditResult,
 } from '../app/settings.ts';
 import { loadAgentProfiles } from '../app/agents.ts';
-import { addServer, listServers, removeServer, toggleServer } from '../app/mcp-servers.ts';
+import { addServer, listServers, permitTool, removeServer, toggleServer } from '../app/mcp-servers.ts';
 import type { Paths } from '../app/paths.ts';
 import {
   checkUpdate,
@@ -1131,6 +1131,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
       detail:
         '改的是 config.json 的 mcpServers，常驻进程一两秒内换上。add 给一条命令（带空格要加引号）或一个网址，' +
         '命令缺省关进沙箱，--domains、--write 放行能连的域名和能写的目录，逗号隔开；--no-sandbox 不进沙箱。' +
+        'permit 定工具怎么给：allow 直接用，ask 先问，deny 不给，auto 是服务器说只读的直接用、别的先问；工具写 * 管没单独写的。' +
         '要密钥的在工作台「能力」里加。连没连上看工作台或日志。',
       verbs: [
         {
@@ -1179,6 +1180,17 @@ export function buildDomains(env: CommandEnv): Domain[] {
           usage: '<名字>',
           run(_flags, args) {
             turnServer(env, args[0], false);
+          },
+        },
+        {
+          name: 'permit',
+          summary: '定一个工具怎么给',
+          usage: '<名字> <工具> <allow|ask|deny|auto>',
+          run(_flags, args) {
+            const [name = '', tool = '', permission = ''] = args;
+            const changed = permitTool(env.paths.configFile, name, tool, permission);
+            if (changed) recordServer(env, `MCP ${name} 的 ${tool} 改成 ${permission}`);
+            env.out(changed ? `${name} 的 ${tool} 改成 ${permission}` : '本来就是这样');
           },
         },
         {

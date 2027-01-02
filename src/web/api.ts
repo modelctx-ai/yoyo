@@ -8,8 +8,8 @@ import { compareEntries, textOf, type Context, type Entry } from '@modelctx-ai/c
 import { MEMORY_DEFAULTS } from '@modelctx-ai/ctx-memory';
 
 import { parseConfig, type LiveConfig } from '../app/config.ts';
-import { addServer, listServers, removeServer, toggleServer } from '../app/mcp-servers.ts';
-import { editRecord, editSettings, readRaw, type EditResult } from '../app/settings.ts';
+import { addServer, listServers, permitTool, removeServer, toggleServer } from '../app/mcp-servers.ts';
+import { editRecord, editSettings, readRaw, withoutPermissions, type EditResult } from '../app/settings.ts';
 import { errorText } from '../app/log.ts';
 import { APPROVAL_EVENT, TASK_EVENT, taskSession, taskSteps } from '../brain/context.ts';
 import { ApprovalError, decideApproval } from '../features/approvals/approvals.ts';
@@ -20,6 +20,7 @@ import { paceNote, type PaceDecision, type PaceOptions } from '../kernel/pace.ts
 import type { AgentTask, Approval, Artifact } from '../kernel/types.ts';
 import type { Paths } from '../app/paths.ts';
 import { allFacts, forgetFact as forgetMemoryFact, type YoyoMemory } from '../brain/memory.ts';
+import { mcpPermission } from '../brain/mcp-permissions.ts';
 import type { McpServerState } from '../brain/mcp.ts';
 import { createYoyoSkills, problemText } from '../brain/skills.ts';
 import { addSchedule, removeSchedule, updateSchedule } from '../features/alarms/schedule.ts';
@@ -257,15 +258,22 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
     const file = deps.paths.configFile;
     const written = parseConfig(readRaw(file));
     const live = deps.config.get();
+    // 工具的开关就地生效，不算在换
+    const wanted = withoutPermissions(written);
+    const used = withoutPermissions(live);
     const running = new Map((deps.mcp?.() ?? []).map((server) => [server.name, server]));
     const servers = listServers(file).map(({ name, target, enabled }) => {
       if (!enabled) return { name, target, state: 'disabled' };
       if (!written.llm.tools) return { name, target, state: 'off' };
       // 刚改过、常驻进程还没按新的重建：现在的状态说的是旧配置
-      const same = JSON.stringify(written.mcpServers[name]) === JSON.stringify(live.mcpServers[name]);
+      const same = JSON.stringify(wanted.mcpServers[name]) === JSON.stringify(used.mcpServers[name]);
       const found = live.llm.tools && same ? running.get(name) : undefined;
       if (!found || found.state === 'disabled') return { name, target, state: 'pending' };
-      return { target, ...found, ...(found.state === 'connecting' ? { state: 'pending' } : {}) };
+      const tools = found.tools.map((tool) => ({
+        ...tool,
+        permission: mcpPermission(written.mcpServers[name], tool.name, tool.readOnly),
+      }));
+      return { target, ...found, tools, ...(found.state === 'connecting' ? { state: 'pending' } : {}) };
     });
     const { skills, problems } = skillsNow().scan();
     return {
@@ -712,6 +720,14 @@ export function createWebApi(deps: WebDeps): (method: string, path: string, body
         return ok({ added: name });
       }
       if (method === 'PATCH' && parts.length === 3 && parts[1] === 'mcp') {
+        const tool = text(body, 'tool');
+        if (tool !== undefined) {
+          const permission = text(body, 'permission') ?? '';
+          if (permitTool(deps.paths.configFile, id, tool, permission)) {
+            recordServer(`MCP ${id} 的 ${tool} 改成 ${permission}`);
+          }
+          return ok({ tool, permission });
+        }
         const enabled = switchOf(body);
         if (toggleServer(deps.paths.configFile, id, enabled)) recordServer(`${enabled ? '开了' : '停了'} MCP ${id}`);
         return ok({ enabled });
