@@ -196,6 +196,15 @@ const selfSettings = z.looseObject({
   agent: permission(),
 });
 
+/** Skill：带 `SKILL.md` 的目录，见 `brain/skills.ts`。只在 `llm.tools` 打开时有。 */
+const skills = z.looseObject({
+  enabled: flag(true),
+  /** 除了数据目录下的 `skills`，还从哪些目录里找。`~` 开头算主人的主目录，相对路径也从那里算。写 `[]` 就只看那一个。 */
+  dirs: stringList().transform((value) => value ?? ['~/.agents/skills']),
+  /** 单独关掉的，写名字。 */
+  disabled: stringList().default([]),
+});
+
 const context = z.looseObject({
   /** 交给模型的历史上限（估算 token）。不写就整段带上，和以前一样。 */
   maxTokens: optionalCount(),
@@ -357,6 +366,7 @@ export const configSchema = z.looseObject({
   context: z.preprocess(objectOrNothing, context.prefault({})),
   tasks: z.preprocess(objectOrNothing, tasks.prefault({})),
   files: z.preprocess(objectOrNothing, files.prefault({})),
+  skills: z.preprocess(objectOrNothing, skills.prefault({})),
   settings: z.preprocess(objectOrNothing, selfSettings.prefault({})),
   memory: z.preprocess(objectOrNothing, memory.prefault({})),
   pace: z.preprocess(objectOrNothing, pace.prefault({})),
@@ -375,6 +385,7 @@ export type AsrConfig = Config['asr'];
 export type AnysearchConfig = Config['anysearch'];
 export type ContextConfig = Config['context'];
 export type McpServersConfig = Config['mcpServers'];
+export type SkillsConfig = Config['skills'];
 export type SandboxConfig = Config['sandbox'];
 export type WebConfig = Config['web'];
 export type TasksConfig = Config['tasks'];

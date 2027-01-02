@@ -105,6 +105,15 @@ export const SETTINGS = {
   'app.launchAtLogin': toggle('登录时打开 yoyo.app', 'live', 'owner'),
   'hotkey.enabled': toggle('Control+Option+Y 听一句', 'rebuild', 'owner'),
   'llm.tools': toggle('回复时让模型用工具', 'rebuild', 'owner'),
+  'skills.enabled': toggle('用放进来的 Skill', 'rebuild', 'owner'),
+  'skills.disabled': setting({
+    schema: z.array(trimmed.min(1)),
+    hint: '要是一组 Skill 的名字',
+    summary: '单独关掉的 Skill',
+    apply: 'live',
+    editor: 'owner',
+    write: (value) => [...new Set(value)],
+  }),
   'memory.enabled': toggle('记住主人', 'rebuild', 'owner'),
   'sandbox.enabled': toggle('MCP 服务器关进沙箱', 'rebuild', 'owner'),
   'speech.tone': setting({

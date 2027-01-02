@@ -85,6 +85,8 @@ export function createYoyoTools(
     readonly tasks?: boolean;
     /** 能派的子 agent 类型；不给就只有内置的。 */
     readonly agents?: readonly AgentProfile[];
+    /** 有没有 Skill：有就提醒模型，照 Skill 做的多步的事派给子 agent。 */
+    readonly skills?: boolean;
   },
 ): LocalToolRegistry {
   const { repos, search } = deps;
@@ -219,7 +221,7 @@ export function createYoyoTools(
   );
 
   if (deps.cli) addCliTool(registry, deps.cli);
-  if (deps.tasks) addTaskTools(registry, repos, now, deps.agents ?? mergeAgents([]));
+  if (deps.tasks) addTaskTools(registry, repos, now, deps.agents ?? mergeAgents([]), deps.skills ?? false);
   return registry;
 }
 
@@ -264,6 +266,7 @@ function addTaskTools(
   repos: Repos,
   now: () => Date,
   agents: readonly AgentProfile[],
+  skills: boolean,
 ): void {
   const names = agents.map((profile) => profile.name);
   registry.addTool(
@@ -271,7 +274,9 @@ function addTaskTools(
     tool({
       description:
         '派一个子任务给后台的子 agent 去做：要花时间、要好几步、要查资料或整理东西的事。马上返回编号，不等做完；' +
-        '做完了结果会回到这里。主人只是聊天、一两句能答的不要派。\n按事情挑一种子 agent：\n' +
+        '做完了结果会回到这里。主人只是聊天、一两句能答的不要派。' +
+        (skills ? '照某个 skill 做、要好几步的也派，目标里写上 skill 的名字，不用自己先读。' : '') +
+        '\n按事情挑一种子 agent：\n' +
         agentMenu(agents),
       inputSchema: z.object({
         title: z.string().describe('一句话标题，像待办事项，例如「整理本周周报」'),

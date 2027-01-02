@@ -180,6 +180,8 @@ export interface PrepareBashDeps {
   readonly sandbox: SandboxConfig;
   readonly paths: Pick<Paths, 'dataDir' | 'configFile'>;
   readonly access: FileAccess;
+  /** 另外要在沙箱里读得到的目录（真实路径），例如数据目录下的 `skills`。 */
+  readonly readable?: readonly string[];
   readonly logger: Logger;
   /** 找沙箱程序和 shell 用的环境变量，缺省 `process.env`。 */
   readonly env?: NodeJS.ProcessEnv;
@@ -216,8 +218,10 @@ export function prepareBash(deps: PrepareBashDeps): PreparedBash {
         workspace,
         tmpDir,
         denyRead: denied,
-        // 工作区缺省在数据目录里：整个数据目录读不到，工作区和交付物这类更深的要再放开
-        allowRead: [workspace, ...readable].filter((path) => denied.some((dir) => path !== dir && inside(path, dir))),
+        // 工作区缺省在数据目录里：整个数据目录读不到，工作区、交付物和 Skill 这类更深的要再放开
+        allowRead: [workspace, ...readable, ...(deps.readable ?? [])].filter(
+          (path) => !denied.includes(path) && denied.some((dir) => path !== dir && inside(path, dir)),
+        ),
         allowedDomains: deps.files.bashNetwork,
       },
     });

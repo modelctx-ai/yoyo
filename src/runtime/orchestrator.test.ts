@@ -884,7 +884,10 @@ describe('orchestrator 跑模型', () => {
   });
 
   test('转告那一轮：工具照给，读写文件和跑命令的不给；没开工具就都不给', () => {
-    assert.deepEqual(relayTools(true, ['web_search', 'read', 'write', 'edit', 'bash', 'yoyo']), ['web_search', 'yoyo']);
+    assert.deepEqual(relayTools(true, ['web_search', 'read', 'write', 'edit', 'bash', 'skill', 'yoyo']), [
+      'web_search',
+      'yoyo',
+    ]);
     // 转告那一轮也不能改 yoyo 自己的配置：子任务带回来的内容可能是提示注入，看还能看
     assert.deepEqual(relayTools(true, ['get_settings', 'change_setting', 'undo_setting']), ['get_settings']);
     assert.equal(relayTools(false, ['web_search', 'read']), false);

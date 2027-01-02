@@ -11,7 +11,7 @@ okf_version: "0.2"
 * [功能介绍](product/overview.md) - 碎碎念、说话、听写、右键对话、闹钟、天气、表情包、工作台。
 * [安装与运行](product/getting-started.md) - 安装包（dmg、app 内更新）和从源码两种装法、配置、启动桌宠、开关、控制台模式。
 * [日常使用](product/usage.md) - 右键菜单、工作台、按键、命令行。
-* [配置](product/configuration.md) - 开关、每个选项和缺省值、MCP 服务器和它们的沙箱、环境变量。
+* [配置](product/configuration.md) - 开关、每个选项和缺省值、Skill、MCP 服务器和它们的沙箱、环境变量。
 * [数据](product/data.md) - 存在哪里、记下什么、改天气地点。
 * [从旧版升级](product/upgrading.md) - 换成安装包、要做的和变化。
 
@@ -26,6 +26,7 @@ okf_version: "0.2"
 * [工作台](tech/workbench.md) - 桌宠和工作台两种形态；已经有的主聊天、子任务和交付物。
 * [子任务](tech/tasks.md) - 主线程派给后台子 agent 的事：目标、验收标准、todo，工具和规则，怎么跑，怎么回到主线程。
 * [读写文件和跑命令](tech/files.md) - 主线程和子 agent 的 read、write、edit、bash：工作区、只读目录、读不到的位置，最具体的规则说了算；bash 经 srt 沙箱，只能写工作区、网络缺省关，转告那一轮不给；开关写 ask 时每次先在工作台里批准。
+* [Skill](tech/skills.md) - 带 `SKILL.md` 的目录怎么找、什么时候进上下文、谁能用、目录怎么放行，和 ctx 怎么分工。
 * [记忆](tech/memory.md) - 桌宠记什么主题、哪些话进门控、画像和召回放在哪个 agent、夜里什么时候整理、主人怎么看和删、分期（M0–M2 已做，M3 只做了接线）。机制在 ctx。
 
 ## 其他

@@ -81,6 +81,11 @@
     "bashMaxTimeout": 600,
     "askTimeout": 24
   },
+  "skills": {
+    "enabled": true,
+    "dirs": ["~/.agents/skills"],
+    "disabled": []
+  },
   "settings": {
     "agent": "allow"
   },

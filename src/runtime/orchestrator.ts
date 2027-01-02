@@ -17,6 +17,7 @@ import type { Paths } from '../app/paths.ts';
 import type { FactSources } from '../brain/agents.ts';
 import { generateChat, generateRelay, generateReply, generateWhisper } from '../brain/compose.ts';
 import { OWNER_TOOL_NAMES } from '../brain/files.ts';
+import { SKILL_TOOL } from '../brain/skills.ts';
 import { SETTINGS_TOOL_NAMES } from '../brain/settings.ts';
 import { tapDeltas } from '../brain/harness.ts';
 import { recordUser } from '../brain/context.ts';
@@ -213,12 +214,14 @@ export interface YoyoOrchestrator extends Orchestrator {
 }
 
 /**
- * 转告那一轮给哪些工具：这一轮是 yoyo 自己发起的，没有主人看着，工具照给，读写文件和跑命令的不给。
+ * 转告那一轮给哪些工具：这一轮是 yoyo 自己发起的，没有主人看着，工具照给，读写文件和跑命令的不给，
+ * 照着要动手做事的 Skill 也不给。
  * 不知道注册表里有哪些（`names` 没给）就全给，那时也没有这些。
  */
 export function relayTools(enabled: boolean, names: readonly string[] | undefined): boolean | readonly string[] {
   if (!enabled) return false;
-  return names ? names.filter((name) => !OWNER_TOOL_NAMES.includes(name) && !SETTINGS_TOOL_NAMES.includes(name)) : true;
+  const held = [...OWNER_TOOL_NAMES, ...SETTINGS_TOOL_NAMES, SKILL_TOOL];
+  return names ? names.filter((name) => !held.includes(name)) : true;
 }
 
 export function createYoyoOrchestrator(deps: YoyoOrchestratorDeps): YoyoOrchestrator {

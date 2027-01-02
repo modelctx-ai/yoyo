@@ -227,6 +227,17 @@ describe('config', () => {
     assert.deepEqual(parseConfig({ files: { bashNetwork: 'pypi.org' } }).files.bashNetwork, []);
   });
 
+  test('skills：缺省打开，另外从 ~/.agents/skills 找；dirs 写成空的就只看自己的', () => {
+    const defaults = { enabled: true, dirs: ['~/.agents/skills'], disabled: [] };
+    assert.deepEqual(parseConfig({}).skills, defaults);
+    assert.deepEqual(parseConfig({ skills: { enabled: 'x', dirs: 'x', disabled: 3 } }).skills, defaults);
+    assert.deepEqual(parseConfig({ skills: { enabled: false, dirs: [], disabled: ['pdf', 7] } }).skills, {
+      enabled: false,
+      dirs: [],
+      disabled: ['pdf', '7'],
+    });
+  });
+
   test('整段写成 null 或者不是对象，当没写', () => {
     const config = parseConfig({ ...FIRST, llm: null, listen: null, speech: null, context: 'x', mcpServers: null });
     assert.equal(config.llm.apiKey, '');

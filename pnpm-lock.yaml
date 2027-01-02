@@ -18,6 +18,7 @@ overrides:
   '@modelctx-ai/ctx-memory': link:../ctx/packages/memory
   '@modelctx-ai/ctx-models': link:../ctx/packages/models
   '@modelctx-ai/ctx-protocol': link:../ctx/packages/protocol
+  '@modelctx-ai/ctx-skills': link:../ctx/packages/skills
   '@modelctx-ai/ctx-sqlite': link:../ctx/packages/sqlite
 
 packageExtensionsChecksum: sha256-fpJizGuJEWviLZ/91YKiWrRLOFnmLs/hcwZgA6CSJXg=
@@ -49,6 +50,9 @@ importers:
       '@modelctx-ai/ctx-protocol':
         specifier: link:../ctx/packages/protocol
         version: link:../ctx/packages/protocol
+      '@modelctx-ai/ctx-skills':
+        specifier: link:../ctx/packages/skills
+        version: link:../ctx/packages/skills
       '@modelctx-ai/ctx-sqlite':
         specifier: link:../ctx/packages/sqlite
         version: link:../ctx/packages/sqlite

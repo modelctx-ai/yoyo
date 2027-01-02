@@ -71,6 +71,7 @@ describe('classify：就地还是重建', () => {
       kind: 'live',
       paths: ['pace.options'],
     });
+    assert.equal(classify(base, parseConfig({ ...RAW, skills: { disabled: ['pdf'] } })).kind, 'live');
   });
 
   test('有一项要重建、或者不在表里（MCP 服务器、认不出的键、决策模型），就是 rebuild', () => {

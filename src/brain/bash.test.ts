@@ -58,6 +58,7 @@ function rig(
     sandbox: config.sandbox,
     paths,
     access,
+    readable: ['.yoyo/skills', '.agents/skills'].map((dir) => join(realpathSync(home), dir)),
     logger,
     env,
     tmpRoot: join(home, 'tmp'),
@@ -236,8 +237,9 @@ describe('prepareBash：沙箱设置和有没有这个工具', () => {
     ]) {
       assert.ok(denied.includes(realpathSync(dirname(path)) + path.slice(dirname(path).length)), path);
     }
-    // 工作区和交付物在被挡的数据目录里面，要放回来；文稿不在被挡的目录里，不用
-    assert.deepEqual(settings.filesystem.allowRead, [workspace, join(realpathSync(paths.dataDir), 'artifacts')]);
+    // 工作区、交付物和 Skill 在被挡的数据目录里面，要放回来；文稿、别处的 Skill 不在被挡的目录里，不用
+    const dataDir = realpathSync(paths.dataDir);
+    assert.deepEqual(settings.filesystem.allowRead, [workspace, join(dataDir, 'artifacts'), join(dataDir, 'skills')]);
     // 工作区缺省在数据目录里，数据目录不进 denyWrite（否则工作区也写不了）；它本来就不可写
     assert.deepEqual(settings.filesystem.denyWrite, []);
   });

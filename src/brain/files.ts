@@ -39,7 +39,7 @@ const SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.netrc', '.c
 
 export interface FileAccess {
   readonly workspace: string;
-  /** 解析好的规则（真实路径）；`bash` 的沙箱设置照它拼。 */
+  /** 解析好的规则（真实路径），每次读都是现在的；`bash` 的沙箱设置照它拼。 */
   readonly rules: FileRules;
   /** 主人给的路径解析成真实的绝对路径，按规则查过；不让就抛 `FileError`。 */
   resolve(path: string, mode: FileMode): string;
@@ -68,21 +68,26 @@ export interface FileAccessOptions {
   readonly config: Pick<FilesConfig, 'workspace' | 'readable' | 'denyRead'>;
   readonly paths: Pick<Paths, 'dataDir' | 'configFile' | 'workspaceDir' | 'artifactsDir'>;
   readonly home?: string;
+  /** 另外能读的目录（真实路径），每次现问：放进来的 Skill 会变。 */
+  readonly extra?: () => readonly string[];
+}
+
+/** 展开主人写的路径：`~` 开头算主目录，相对路径从 `base` 算起。 */
+export function expandPath(path: string, home: string, base: string): string {
+  const trimmed = path.trim();
+  if (trimmed === '~' || trimmed.startsWith('~/')) return join(home, trimmed.slice(1));
+  return isAbsolute(trimmed) ? resolve(trimmed) : resolve(base, trimmed);
 }
 
 export function createFileAccess(options: FileAccessOptions): FileAccess {
   const home = options.home ?? homedir();
-  const expand = (path: string, base: string): string => {
-    const trimmed = path.trim();
-    if (trimmed === '~' || trimmed.startsWith('~/')) return join(home, trimmed.slice(1));
-    return isAbsolute(trimmed) ? resolve(trimmed) : resolve(base, trimmed);
-  };
+  const expand = (path: string, base: string): string => expandPath(path, home, base);
   const workspaceDir = options.config.workspace.trim()
     ? expand(options.config.workspace, home)
     : options.paths.workspaceDir;
   mkdirSync(workspaceDir, { recursive: true, mode: 0o700 });
   const workspace = real(workspaceDir);
-  const rules: FileRules = {
+  const fixed: FileRules = {
     workspace,
     // 交付物也能读：主线程看子任务交的文件，子 agent 看自己交过的
     readable: [options.paths.artifactsDir, ...options.config.readable].map((path) => real(expand(path, home))),
@@ -93,14 +98,18 @@ export function createFileAccess(options: FileAccessOptions): FileAccess {
       ...options.config.denyRead,
     ].map((path) => real(expand(path, home))),
   };
+  const current = (): FileRules =>
+    options.extra ? { ...fixed, readable: [...fixed.readable, ...options.extra()] } : fixed;
   const realHome = real(home);
   return {
     workspace,
-    rules,
+    get rules() {
+      return current();
+    },
     resolve(path, mode) {
       if (!path.trim()) throw new FileError('要给路径');
       const target = real(expand(path, workspace));
-      const problem = checkAccess(rules, target, mode);
+      const problem = checkAccess(current(), target, mode);
       if (problem) throw new FileError(`${path}：${problem}`);
       return target;
     },
@@ -188,7 +197,7 @@ export function addFileTools(registry: LocalToolRegistry, deps: FileToolDeps): v
     name: 'read',
     permission: allow.read,
     description:
-      `读一个文件（带行号）或列一个目录。${where}；另外能读子任务的交付物和主人给的只读目录，配置、yoyo 自己的数据和密钥读不到。` +
+      `读一个文件（带行号）或列一个目录。${where}；另外能读子任务的交付物和主人给的只读目录，skill 的目录也能读，配置、yoyo 自己的数据和密钥读不到。` +
       `一次最多 ${READ_LINES} 行，长文件用 offset、limit 分段读。`,
     schema: readSchema,
     action: defineAction(
