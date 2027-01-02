@@ -1129,7 +1129,7 @@ export function buildDomains(env: CommandEnv): Domain[] {
               paths: env.paths,
               access,
               // 原因下面自己说，不用再记一行
-              logger: { info() {}, warn() {} },
+              logger: { info() {}, warn() {}, error() {} },
             });
             if (!sandbox) throw new Error(`跑不了命令：${problem ?? '原因不明'}`);
             env.out(`沙箱程序：${sandbox.launcher.command}`);

@@ -45,7 +45,7 @@ status: stable
 | `tasks.notify`      | `true`                       | 子任务做完、没做成或要问你时，yoyo 用自己的话告诉你，桌宠说出来 |
 | `tasks.concurrency` | `2`                          | 子任务同时做几件，1 到 8，多的排队；写错按 2             |
 | `files.read`、`files.write`、`files.edit` | `allow` | yoyo 能读、写、改文件（只在工作区里写）：`allow` 直接做，`ask` 每次先在工作台里问你，`deny` 不给；见[每次先问你](#每次先问你) |
-| `files.bash` | `allow` | yoyo 能在沙箱里跑命令：`allow`、`ask`、`deny` 同上；沙箱程序（srt）没装就没有，见[让 yoyo 跑命令](#让-yoyo-跑命令) |
+| `files.bash` | `allow` | yoyo 能在沙箱里跑命令：`allow`、`ask`、`deny` 同上；沙箱程序（srt）安装包里带着，从源码运行要自己装，没有就跑不了，见[让 yoyo 跑命令](#让-yoyo-跑命令) |
 | `settings.agent` | `allow` | yoyo 能不能按你说的改自己的几项配置：`allow` 直接改，`ask` 每次先在工作台里问你，`deny` 不能改；见[让 yoyo 改自己的配置](#让-yoyo-改自己的配置) |
 
 关掉的只是自动的那一下：`weather.enabled` 关了，回复时打开工具的模型照样能查天气；`memes.enabled` 关了，`yoyo meme refresh` 照样能找。
@@ -197,6 +197,8 @@ yoyo 在 `policy` 之上加几项，写成 yoyo 数据目录里的 `sandbox/sett
 
 ## 装 srt
 
+安装包里带着 srt，不用装。从源码运行时：
+
 ```sh
 npm install -g @anthropic-ai/sandbox-runtime
 srt --version
@@ -215,7 +217,9 @@ srt --version
   ```
 
   再加载：`sudo apparmor_parser -r /etc/apparmor.d/bwrap`。
-* **macOS** 上 srt 用系统自带的 Seatbelt。yoyo 只在 Linux（srt 0.0.81）上验证过。
+* **macOS** 上 srt 用系统自带的 Seatbelt，不用再装别的。
+
+装好以后 `yoyo sandbox check` 真的跑几条命令，逐项告诉你拦不拦得住：工作区以外写不进、密钥读不到、没放行的网络连不上、超时停得掉。
 
 ## 沙箱里是什么样
 
@@ -273,13 +277,13 @@ sandbox:
 
 `sandbox.policy` 里和范围无关的字段（例如 `enableWeakerNestedSandbox`）和 `network.deniedDomains`、`filesystem.denyRead`、`filesystem.denyWrite` 也用在命令上；给 MCP 服务器放行的域名和可写目录不借给命令。`sandbox.enabled` 只管 MCP 服务器，命令不看它。
 
-**没装沙箱就没有这个工具。** `sandbox.command` 在 PATH 上找不到、`policy` 指向的文件读不出时，yoyo 照常启动，只是没有 `bash`，记一行：
+**没装沙箱就没有这个工具。** `sandbox.command` 在 PATH 上找不到、`policy` 指向的文件读不出时，yoyo 照常启动，只是没有 `bash`，工作台的概览里写着「跑不了命令」和原因，日志也记一行：
 
 ```text
 没有 bash 工具：沙箱程序 srt 找不到（命令一律经沙箱跑，不退回不加沙箱的跑法）
 ```
 
-不会退回到不加沙箱跑。装 srt 见[装 srt](#装-srt)。转告子任务结果那一轮不给命令；子任务里只有 `general` 能用，`research`、`writer` 不能。
+不会退回到不加沙箱跑。安装包里带着 srt；从源码运行时见[装 srt](#装-srt)。想知道沙箱管不管用，跑 `yoyo sandbox check`。转告子任务结果那一轮不给命令；子任务里只有 `general` 能用，`research`、`writer` 不能。
 
 # 每次先问你
 

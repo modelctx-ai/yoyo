@@ -15,6 +15,9 @@ sources:
   - id: sandbox
     resource: src/brain/sandbox.ts
     title: 沙箱设置
+  - id: check
+    resource: src/brain/sandbox-check.ts
+    title: 试沙箱
   - id: action
     resource: src/brain/action.ts
     title: 工具的动作和 ask 的接法
@@ -100,14 +103,15 @@ yoyo 的主线程和子 agent 内置四个工具，照 Claude Code 和 pi 的 re
 * **超时：** `timeout` 秒（可以带小数），缺省 `files.bashTimeout`（120），最多 `files.bashMaxTimeout`（600），要得更多按上限算并在结果里说一声。到点先对整组进程发 SIGTERM，2 秒后还在就 SIGKILL，结果写「超时了（N 秒），已经杀掉」，带上超时前的输出。命令正常结束时留在后台的进程也一并收掉（输出收完后最多等 0.3 秒）。
 * **输出：** stdout、stderr 按到达的顺序合在一起，第一行是 `退出码 N`（被信号杀掉写信号名）。超过 6 万字节只留开头 2 万和结尾 4 万，中间写「省略了 N 字节」（报错通常在结尾）；内存里只留这么多，输出再大也不涨。
 * **记进轨迹：** 每次一条 `bash`：命令的前 120 个字（压成一行）、`code`（退出码，被杀是空）、有的话 `signal`、`timedOut`、`failed`，不带输出。
-* **没装沙箱就没有这个工具。** 启动时找 `sandbox.command` 的程序，找不到、`sandbox.policy` 指向的文件读不出、设置写不下，就不注册 `bash`，记一行，常驻进程照常起，也不退回到不加沙箱的跑法：
+* **没装沙箱就没有这个工具。** 启动时找 `sandbox.command` 的程序，找不到、`sandbox.policy` 指向的文件读不出、设置写不下，就不注册 `bash`，记一行，工作台的概览也显示「跑不了命令」和原因（`GET /api/status` 的 `bashProblem`），常驻进程照常起，也不退回到不加沙箱的跑法。安装包带着 srt，从源码跑才会遇到。记的是：
 
   ```text
   没有 bash 工具：沙箱程序 srt 找不到（命令一律经沙箱跑，不退回不加沙箱的跑法）
   ```
 
   `files.bash` 设成 `deny` 时不找也不记。srt 自己拒绝（缺依赖、设置不对）时，它的报错就在命令的输出里，退出码不是 0。
-* **测试：** 用一个包着 `fixtures/fake-srt.mjs` 的假 `srt` 放进临时 PATH，它把收到的参数、`cwd` 和设置文件内容记下来再照跑，什么也不限制。设置的内容、命令行、超时、输出上限、环境变量、轨迹都在 `bash.test.ts` 里验；真的 srt 不进自动测试，限制本身（写不出工作区、读不到密钥、断网）要在装了 srt 的机器上手动验。
+* **测试：** 用一个包着 `fixtures/fake-srt.mjs` 的假 `srt` 放进临时 PATH，它把收到的参数、`cwd` 和设置文件内容记下来再照跑，什么也不限制。设置的内容、命令行、超时、输出上限、环境变量、轨迹都在 `bash.test.ts` 里验；真的 srt 不进自动测试。
+* **试沙箱：** `yoyo sandbox check` 用同一份 `prepareBash` 和 `runBash` 真的跑几条：工作区写得进，工作区以外写不进，数据目录里临时放的文件读不到，每个读不到的位置各挑一个现成的文件也读不到（只看成不成，不打内容），本机临时开的 HTTP 服务连不上，`files.bashNetwork` 的第一个域名连得上，超时的命令停得掉。结果都从沙箱外面核对，一项没过就退出 1。改到沙箱时 `.github/workflows/sandbox.yml` 在 Apple 芯片和 Intel 的 macOS 上跑它，安装包的冒烟测试也跑。[^check]
 
 # 先问
 
@@ -151,6 +155,7 @@ pending ──批准──▶ approved ──开始做──▶ 做完，结果�
 [^files]: 读写文件的工具
 [^bash]: bash 工具
 [^sandbox]: 沙箱设置
+[^check]: 试沙箱
 [^access]: 范围
 [^config]: 配置
 [^container]: 组装根

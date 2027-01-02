@@ -45,6 +45,12 @@ sources:
   - id: pet
     resource: src/pet.ts
     title: 桌宠入口
+  - id: srt
+    resource: scripts/release/srt.sh
+    title: 组装沙箱程序
+  - id: sandbox-check
+    resource: src/brain/sandbox-check.ts
+    title: 试沙箱
   - id: release-pet
     resource: scripts/release/pet/package.json
     title: 发版用的桌宠包
@@ -70,6 +76,7 @@ yoyo-<版本>-macos-<架构>.dmg      <架构> 是 arm64 或 x86_64，里面的�
 │           ├── yoyo/       yoyo 打成的 ESM：main.mjs（常驻）、cli.mjs（命令行）、pet.mjs（开桌宠），不依赖 node_modules
 │           ├── node/       官方 Node 22 运行时，带 npm、npx
 │           ├── dsh-pet/    桌宠：npm 上的 dsh-pet（打过 yoyo 的补丁）和它的运行依赖
+│           ├── srt/        跑命令用的沙箱程序 srt（npm 的 @anthropic-ai/sandbox-runtime），启动脚本在 bin/srt
 │           ├── electron/   桌宠窗口用的 Electron.app
 │           ├── bin/        ffmpeg、whisper-cli、yoyo-hotkey、yoyo-play（都是这个 dmg 的架构）
 │           ├── models/     听写模型 ggml-tiny.bin
@@ -118,6 +125,7 @@ whisper-cli 和 ffmpeg 编一次要几分钟，按 `tools.sh` 的内容和 runne
 | yoyo        | `pnpm pack:app`（`vp pack`）把三个入口连同 ctx、zod、AI SDK 打进 `dist/yoyo/`                                                                                                    | 这个 tag                                                         |
 | Node        | nodejs.org 的 `latest-v22.x` 里这个架构的 `darwin-arm64` 或 `darwin-x64`，按 `SHASUMS256.txt` 校验，二进制原样放进去                                                             | 打包当天最新的 22.x                                              |
 | dsh-pet     | npm 上上游发的包，装时打上 yoyo 的补丁：`pnpm deploy` 只为发版存在的工作区包 `scripts/release/pet`，按锁文件平铺成真目录；去掉跟进来的 ctx 链接和 `.bin`，查补丁在、没有符号链接 | `package.json` 钉的版本                                          |
+| srt | npm 的 `@anthropic-ai/sandbox-runtime`：`srt.sh` 用 `pnpm deploy` 取出工作区包 `scripts/release/srt`，按锁文件平铺成真目录，只留 srt 自己的依赖，去掉别的系统才用的原生程序；`bin/srt` 用包里的 Node 跑它 | `scripts/release/srt/package.json` 钉的版本 |
 | Electron    | GitHub 上 Electron 的发布里这个架构的 `darwin-arm64` 或 `darwin-x64`，按同一发布的 `SHASUMS256.txt` 校验                                                                         | dsh-pet 第一次运行时缺省下载的版本（`lib/standalone.js` 里写的） |
 | whisper-cli | 源码编译：静态链接，不用 OpenMP，不按本机 CPU 优化；arm64 上 Metal 着色器内嵌、听写走 GPU，x86_64 上不开 Metal、走 CPU（AVX2）                                                  | `tools.sh` 固定                                                  |
 | ffmpeg      | 源码编译最小版：只开 avfoundation 输入、wav 读写、PCM 编解码和重采样，关掉自动探测和 x86 汇编（所以两个架构用同一份参数）；LGPL，不带 GPL 组件                                    | `tools.sh` 固定，按 sha256 校验                                  |
@@ -142,7 +150,7 @@ whisper-cli 和 ffmpeg 编一次要几分钟，按 `tools.sh` 的内容和 runne
 | `DSH_PET_ELECTRON_PATH` | `lib/electron/Electron.app/…/Electron`               | 桌宠用包里的 Electron，不再第一次运行时去下载                                             |
 | `YOYO_PET_ENTRY`        | `lib/dsh-pet/lib/standalone.js`                      | 桌宠经 `lib/yoyo/pet.mjs` 开：先按 `pet.menu` 设好右键菜单，再加载包里的 dsh-pet          |
 | `YOYO_CLI`              | `lib/yoyo/cli.mjs`                                   | agent 的 `yoyo` 工具用包里的 Node 跑这个命令行，见[命令原则](cli-principles.md#给-agent-用) |
-| `PATH`                  | 前面加上 `lib/node/bin`、`lib/bin`                   | 录音、听写找到包里的 ffmpeg、whisper-cli；MCP 服务器和搜索脚本的 `node`、`npx` 也用包里的 |
+| `PATH`                  | 前面加上 `lib/node/bin`、`lib/bin`、`lib/srt/bin`                   | 录音、听写找到包里的 ffmpeg、whisper-cli，跑命令找到包里的 srt；MCP 服务器和搜索脚本的 `node`、`npx` 也用包里的 |
 | `YOYO_APP`              | 包在 `*.app/Contents/Resources` 里时是这个 app       | 右键「管理」、`yoyo web open` 打开 app 的窗口；`yoyo update` 知道换哪个 app               |
 
 * `start`：配置不存在就从示例复制过去，提示填好再启动一次，然后退出。听写模型数据目录里没有就从包里复制。桌宠没在跑（看 `~/.dsh/dsh-pet/standalone-runtime.json` 里的进程还在不在）就在后台开一个，输出写到 `$YOYO_HOME/pet.log`，最多等 30 秒到它写好运行状态。然后常驻进程放在后台、脚本等着：收到 INT、TERM、HUP 都转给常驻进程，常驻进程收尾退出以后，再给自己开的桌宠发 TERM。别人开的桌宠不动。
@@ -223,6 +231,7 @@ yoyo 这边为安装包改的：`YOYO_HOTKEY`、`YOYO_PLAY` 给了编好的按�
 * 按键助手是 macOS 程序（要辅助功能权限，跑不了）。
 * 播放助手跑得起来，不是 mp3 的退出 3。
 * `yoyo once` 在控制台舞台说一句，`yoyo log tail` 有记录，模型复制进了数据目录；有 `yoyo update` 和 `yoyo app login`。
+* `yoyo sandbox check`：换一个临时的家目录（`~/.ssh` 里放一个文件，数据目录是它的 `.yoyo`），用包里的 srt 真的跑几条命令，该拦的都拦得住，见[跑命令](files.md#跑命令)。[^sandbox-check]
 * `swap.sh` 把两个假的 app 换得过来，不留东西。
 * `yoyo pet --check` 通过；`yoyo pet` 开起来，`/health` 有回应。
 
@@ -235,6 +244,7 @@ yoyo 这边为安装包改的：`YOYO_HOTKEY`、`YOYO_PLAY` 给了编好的按�
 * **yoyo 打成单文件，只在发版时。** 平时照旧直接跑 `.ts`，不构建。安装包里不放 `node_modules`：`overrides` 的 `link:` 指到包外，拷不走；Node 不对 `node_modules` 里的 `.ts` 做类型剥离，而 `@yoyo/dsh-pet` 导出的就是 `src/index.ts`。打成单文件和 ctx 发没发到 npm 无关。`paths.ts` 按 `import.meta.url` 往上两级找根目录，产物因此放在两层目录里（`dist/yoyo/`、`lib/yoyo/`）。[^vite] [^paths]
 * **Node 二进制原样放。** 不做成单文件可执行（SEA）：改二进制会让官方签名失效。
 * **桌宠从 npm 装，补丁随 yoyo 走。** 我们 fork 的 dsh-pet 只用来跟上游，不在上面改；npm 上的包是上游发的，版本钉死，补丁打不上时安装就失败，不会悄悄发出没打补丁的包。开发时和安装包里是同一份。
+* **srt 放进包里，不让人另装。** macOS 上它只靠系统自带的 Seatbelt，带上几 MB 的 JavaScript 就够；不带的话，没装 npm 的人永远没有 `bash`。它不和 ffmpeg 一起放 `lib/bin`：那里只放原生程序，冒烟测试逐个查架构和链的库。[^srt]
 * **桌宠用独立模式，不用 dsh-pet 的 Electron 应用。** yoyo 按 `pet.baseUrl` 连 3080 端口，从运行状态文件里拿令牌；dsh-pet 的应用模式监听随机端口，也不写那个文件。
 * **ffmpeg 自己编最小的。** 现成的静态版大多带 GPL 组件、体积大；只录音用不着那些。关掉自动探测，免得链进 runner 上 Homebrew 的库。
 * **两个架构各在自己的 runner 上打，不交叉编译。** whisper.cpp、ffmpeg 的构建系统在本机上最省心；Intel runner 是 GitHub 现成的 `macos-15-intel`。包里没有通用二进制（universal），一个 dmg 只有一个架构，体积小一半，app 内更新也只下自己那份。
@@ -266,4 +276,6 @@ yoyo 这边为安装包改的：`YOYO_HOTKEY`、`YOYO_PLAY` 给了编好的按�
 [^vite]: Vite+ 配置
 [^paths]: 读写位置
 [^pet]: 桌宠入口
+[^srt]: 组装沙箱程序
+[^sandbox-check]: 试沙箱
 [^release-pet]: 发版用的桌宠包

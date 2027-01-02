@@ -21,7 +21,7 @@ status: stable
 
 # 安装包
 
-包里带着 yoyo、桌宠 dsh-pet（独立模式和它用的 Electron）、Node、录音的 ffmpeg、听写的 whisper-cli 和模型、按键助手。不用克隆仓库，也不用装 Node、pnpm 或 Homebrew。
+包里带着 yoyo、桌宠 dsh-pet（独立模式和它用的 Electron）、Node、录音的 ffmpeg、听写的 whisper-cli 和模型、按键助手、跑命令用的沙箱程序 srt。不用克隆仓库，也不用装 Node、pnpm 或 Homebrew。
 
 1. 到 [Releases](https://github.com/modelctx-ai/yoyo/releases) 下载自己 Mac 对应的 dmg，打开，把 yoyo 拖进「应用程序」。Apple 芯片（M1 及以后）下 `yoyo-<版本>-macos-arm64.dmg`，Intel 芯片下 `yoyo-<版本>-macos-x86_64.dmg`；不确定就点左上角苹果菜单「关于本机」，看「芯片」还是「处理器」。下错了打不开，换一个就行。
 2. 打开 yoyo。它没经过 Apple 公证，第一次会被系统拦下：到「系统设置 → 隐私与安全性」，在最下面点「仍要打开」，以后不再问。
@@ -66,6 +66,7 @@ sudo ln -sf /Applications/yoyo.app/Contents/Resources/yoyo /usr/local/bin/yoyo
 | `yoyo bake`           | 把固定台词预先合成好，之后开口更快                                          |
 | `yoyo pet`            | 只开桌宠；`yoyo pet --check` 看桌宠的环境                                   |
 | `yoyo update check`   | 看有没有新版本；`yoyo update install` 换上                                  |
+| `yoyo sandbox check`  | 真的跑几条命令，看沙箱拦不拦得住                                            |
 | `yoyo app login`      | 看或改登录时自动打开：`yoyo app login on`、`off`                            |
 | `yoyo <领域> [动作]`  | 命令行，见[日常使用](usage.md)                                              |
 

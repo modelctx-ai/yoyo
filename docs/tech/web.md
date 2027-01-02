@@ -73,7 +73,7 @@ sources:
 
 | 接口 | 做什么 |
 | --- | --- |
-| `GET /api/status` | 舞台、宠物 id、桌宠连没连上和工作状态（经 `workStatus`，控制台舞台是 null）、模型名和是否给工具（不含密钥）、记忆开没开和事实条数、右键对话接没接上（kv 里有没有 `channel-base`）、MCP 服务器名、下一句碎碎念、`lastPace`（这一次间隔是怎么定的：`source` 是 `fixed`、`decided`、`fallback`，加隔多少秒 `sec`、挑的档 `option` 和把握 `confidence`，或退回的原因 `reason`，再加一句短说明 `note`；还没说过是 null）、最近一次说话、日程和联系人条数、等批准的个数（`approvals`）、是不是在 yoyo.app 的窗口里（`app`）、能不能在访达里显示（`reveal`） |
+| `GET /api/status` | 舞台、宠物 id、桌宠连没连上和工作状态（经 `workStatus`，控制台舞台是 null）、模型名和是否给工具（不含密钥）、记忆开没开和事实条数、右键对话接没接上（kv 里有没有 `channel-base`）、MCP 服务器名、下一句碎碎念、`lastPace`（这一次间隔是怎么定的：`source` 是 `fixed`、`decided`、`fallback`，加隔多少秒 `sec`、挑的档 `option` 和把握 `confidence`，或退回的原因 `reason`，再加一句短说明 `note`；还没说过是 null）、最近一次说话、日程和联系人条数、等批准的个数（`approvals`）、是不是在 yoyo.app 的窗口里（`app`）、能不能在访达里显示（`reveal`）、该有 `bash` 却跑不了命令的原因（`bashProblem`，没问题或主人自己关的是 null） |
 | `GET /api/context?limit=&before=` | 上下文的一页，按 `(at, seq)` 排好；消息按角色，碎碎念、摘要单列，消息带来源 `via`（`dsh-pet` 是桌宠右键对话，`workbench` 是工作台，没有是语音）；子任务写回来的那条是 `kind: 'task'`，带编号 `task` 和状态 `state`；批准请求有了结论写回来的是 `kind: 'approval'`，带编号 `approval` 和状态 `state`。每条带日志序号 `seq`。缺省 40 条，最多 200。不给 `before` 是最新的一页；往前翻给 `before=<at>:<seq>`（已经拿到的最早那条的 `at` 和 `seq`），回排在它前面的一页，返回的不满 `limit` 条就是到头了。写错回 400 |
 | `GET /api/agents` | 子 agent 的类型：`[{ name, description }]`（名字、什么时候用），内置的加上 `~/.yoyo/agents/*.md`；子任务没打开（`tasks.enabled` 关着）是空的 |
 | `GET /api/tasks` | 最近 50 个子任务：编号、标题、状态（`queued`、`running`、`waiting` 等回答、`done`、`failed`、`cancelled`）、谁派的、时间、todo 进度 |
