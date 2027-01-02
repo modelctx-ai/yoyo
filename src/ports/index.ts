@@ -148,6 +148,13 @@ export interface UrlOpener {
   reveal?(path: string): void;
 }
 
+/** 打包和取出备份。 */
+export interface Archiver {
+  /** 把 `dir` 里的全部打进 `file`。 */
+  pack(dir: string, file: string): void;
+  unpack(file: string, dir: string): void;
+}
+
 /** 放一把密钥的地方，用来封本机的登录令牌。 */
 export interface KeyVault {
   /** 取那把密钥（32 字节）。还没有时，`create` 是真就现做一把存好，否则是 null。读不了就报错。 */

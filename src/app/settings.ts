@@ -221,6 +221,10 @@ export const MASK = '••••••';
 /** 名字像密钥的键：apiKey、token、secret、password、Authorization 之类，MCP 服务器的 env 和 headers 里的也算。 */
 const SECRET_KEY = /api[-_]?key|token|secret|password|passwd|authorization|cookie|credential/i;
 
+export function secretName(key: string): boolean {
+  return SECRET_KEY.test(key);
+}
+
 export function isObject(value: unknown): value is Record<string, Json> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -241,7 +245,7 @@ export function maskSecrets(value: Json): Json {
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
-      SECRET_KEY.test(key) && typeof item === 'string' && item !== '' ? MASK : maskSecrets(item),
+      secretName(key) && typeof item === 'string' && item !== '' ? MASK : maskSecrets(item),
     ]),
   );
 }

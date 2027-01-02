@@ -32,6 +32,8 @@ import {
   settingsAccess,
   type EditResult,
 } from '../app/settings.ts';
+import { createArchiver } from '../adapters/platform/archive.ts';
+import { restoreBackup, saveBackup } from '../app/backup.ts';
 import { loadAgentProfiles } from '../app/agents.ts';
 import { addServer, listServers, permitTool, removeServer, toggleServer } from '../app/mcp-servers.ts';
 import { forgetLogin } from '../brain/mcp-logins.ts';
@@ -80,12 +82,13 @@ import {
   answerTask,
   cancelAgentTask,
   createAgentTask,
+  sizeText,
   taskDetail,
   taskRow,
 } from '../features/tasks/tasks.ts';
 import { localDateKey } from '../kernel/time.ts';
 import type { AgentTaskState, Approval, ApprovalState, Artifact, InboxRequest } from '../kernel/types.ts';
-import type { ArtifactFiles, Clipboard, Logger, PetHost, Repos, UrlOpener } from '../ports/index.ts';
+import type { Archiver, ArtifactFiles, Clipboard, Logger, PetHost, Repos, UrlOpener } from '../ports/index.ts';
 import { compactContext } from '../runtime/compact.ts';
 import { directorAlive, enqueue } from '../runtime/inbox.ts';
 import { createArtifactFiles } from '../storage/artifacts.ts';
@@ -114,6 +117,8 @@ export interface CommandEnv {
   app(): Promise<App>;
   /** 子任务交付物的文件。 */
   files(): ArtifactFiles;
+  /** 备份打包、取出。 */
+  archiver(): Archiver;
   /** 自我更新要碰的网络、命令和进程。 */
   updater(): UpdateSystem;
   /** 装着的版本：安装包里 `lib/VERSION` 写的，从源码跑时是 null。 */
@@ -128,6 +133,8 @@ export interface CommandEnvOptions {
   readonly overrides?: AppOverrides;
   /** 测试用：换掉自我更新碰的外部东西。 */
   readonly updater?: UpdateSystem;
+  /** 测试用：换掉打包。 */
+  readonly archiver?: Archiver;
   /** 测试用：当成装着哪个版本。 */
   readonly installed?: string | null;
 }
@@ -152,6 +159,7 @@ export function createCommandEnv(paths: Paths, options: CommandEnvOptions = {}):
     host: () => overrides.host ?? createPetHost(env.config(), logger),
     app: () => createApp(env.config(), paths, { logger, db: env.db(), repos: env.repos(), ...overrides }),
     files: () => overrides.artifactFiles ?? createArtifactFiles(paths.artifactsDir),
+    archiver: () => options.archiver ?? createArchiver(),
     updater: () => options.updater ?? createUpdateSystem(),
     installed: () => (options.installed !== undefined ? options.installed : installedVersion(paths.root)),
   };
@@ -1118,6 +1126,63 @@ export function buildDomains(env: CommandEnv): Domain[] {
               }),
             });
             env.out(relaunch ? `换上 ${check.latest} 后重开 yoyo` : `${check.latest} 装好了`);
+          },
+        },
+      ],
+    },
+    {
+      name: 'backup',
+      summary: '备份，在另一台上导回来',
+      detail:
+        '带上对话、记忆、日程、子任务和交付物、配置、工作区、自己加的子 agent 类型和 Skill。' +
+        '不带密钥（--with-keys 才带）、MCP 服务器的登录、粘贴板历史，和能重新下载的模型、语音。',
+      verbs: [
+        {
+          name: 'save',
+          summary: '存成一个文件，缺省放在主目录；yoyo 开着也行',
+          usage: '[--out 位置] [--with-keys]',
+          flags: ['out', 'with-keys'],
+          run(flags) {
+            const saved = saveBackup({
+              paths: env.paths,
+              db: env.db(),
+              version: env.installed(),
+              now: env.now(),
+              out: flagText(flags, 'out'),
+              keys: flags['with-keys'] !== undefined,
+              archiver: env.archiver(),
+            });
+            env.out(`存好了：${saved.file}（${sizeText(saved.size)}）`);
+            if (flags['with-keys'] !== undefined) env.out('里面有密钥，别放到别人看得到的地方');
+            if (saved.hidden.length > 0) env.out(`没带密钥：${saved.hidden.join('、')}（要带就加 --with-keys）`);
+            if (saved.outside.length > 0) env.out(`没带你自己的目录：${saved.outside.join('、')}`);
+            env.out('在另一台上：yoyo backup restore <这个文件>');
+          },
+        },
+        {
+          name: 'restore',
+          summary: '导回来，换掉现在的；先退出 yoyo',
+          usage: '<文件>',
+          run(_flags, args) {
+            const [file] = args;
+            if (file === undefined) throw new Error('要给备份的文件');
+            if (directorAlive(env.paths.pidFile)) throw new Error('yoyo 还开着，先退出再导');
+            const { paths } = env;
+            const restored = restoreBackup({
+              paths,
+              file,
+              version: env.installed(),
+              now: env.now(),
+              archiver: env.archiver(),
+            });
+            env.out(
+              `导回来了，是 ${restored.at.toLocaleString('zh-CN', { hour12: false })} 存的。打开 yoyo 就是那时的样子`,
+            );
+            if (restored.kept) env.out(`原来的挪到了 ${restored.kept}，确认没问题再删`);
+            if (restored.missing.length > 0) {
+              env.out(`这些密钥要重新填，在 ${paths.configFile}：${restored.missing.join('、')}`);
+            }
+            if (restored.logins.length > 0) env.out(`这些 MCP 服务器要重新登录：${restored.logins.join('、')}`);
           },
         },
       ],

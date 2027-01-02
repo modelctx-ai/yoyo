@@ -49,6 +49,9 @@ sources:
   - id: sandbox
     resource: src/brain/sandbox.ts
     title: MCP 沙箱
+  - id: backup
+    resource: src/app/backup.ts
+    title: 备份和换机
   - id: channel
     resource: src/brain/channel.ts
     title: 对话渠道
@@ -129,6 +132,7 @@ flowchart TB
 | `src/app/cli.ts` | agent 的 `yoyo` 工具怎么跑命令行：另起 Node 进程、`YOYO_AGENT=1`、超时和输出上限 |
 | `src/app/supervisor.ts` | 常驻时的外层：盯 `config.json`，改的都是就地生效的项就交给应用换上，否则等主线程这一轮说完，关掉这一份、按新配置再组装一份 |
 | `src/app/settings.ts` | 配置项表：能直接改的项、怎么校验、就地生效还是重建、模型能不能改；`classify`（新旧配置怎么换上）、`editSettings`（改几项、原子写）、行为记录和撤销。工作台、命令行 `yoyo config`、模型的工具都经它 |
+| `src/app/backup.ts` | 备份成一个文件、在另一台上导回来，见[备份和换机](#备份和换机) |
 | `src/app/update.ts` | yoyo.app 的自我更新：从 GitHub Release 取最新版本、下载校验 dmg、取出新的 app 交给 `swap.sh`，见[发版](release.md#app-内更新) |
 | `src/app/container.ts` | 组装根：按配置挑实现，建模型、工具和 MCP，建上下文、harness、导演和编排器，开对话渠道 |
 | `src/main.ts`、`bin/yoyo.js`、`src/main.js` | 常驻进程入口、命令行入口；`src/main.js` 只转到 `main.ts`，旧的 `node src/main.js` 照旧能启动。两个入口第一条都引入 `app/warnings.ts` |
@@ -507,6 +511,18 @@ OAuth 协议和令牌什么时候用、什么时候续归 ctx-mcp 的 `createMcp
 * **`bash` 也用这一套**：命令行改写（`sandboxArgv`）、找程序（`findProgram`）、写设置文件（`writeSandboxSettings`）和 `sandbox.command`、`sandbox.policy` 都共用，但设置另拼一份（`bashSandboxSettings`），范围、网络和失败怎么办见[读写文件和跑命令](files.md#跑命令)。`sandbox.enabled` 只管 MCP 服务器。
 * **测试**：`brain/fixtures/fake-srt.mjs` 替 srt：把选项、命令、`cwd` 和设置文件内容记到 `FAKE_SRT_LOG`，再启动 `--` 后面的命令，透传 stdio 和退出码，什么也不限制。`mcp.test.ts` 用一个记录配置、再交给 ctx-mcp 真连接方式的 `connector`，经假 srt 真的启动 `where-server.mjs` 并调一次工具。真的 srt 不进自动测试。
 
+## 备份和换机
+
+`yoyo backup save`、`restore` 都在 `src/app/backup.ts`，文件是普通的 `.tar.gz`，用系统的 `tar` 打（`src/adapters/platform/archive.ts`），不装 yoyo 也打得开。带什么、不带什么见[数据](../product/data.md#备份和换机)。[^backup]
+
+* **存的时候 yoyo 可以开着**：库用 `VACUUM INTO` 存一份一致的快照，不直接拷正在写的文件。粘贴板和桌宠的令牌从快照里删，开着 `secure_delete`，空出来的页里也不留。
+* **密钥缺省不带**：名字像密钥的项，MCP 服务器的整个 `env`、`headers`，参数里跟在 `--token` 后面的，网址里带着的，都换成码。宁可多藏：多藏的导完重填一次，少藏的收不回来。
+* **导的时候 yoyo 要关着**：库换掉时有人开着会写坏。先全部取到数据目录里的临时目录，查过清单、版本、库（`quick_check`）和配置才动现在的；换上只用改名，有一步不成就全部退回去。
+* **换下来的不删**，旧库的 `-wal`、`-shm` 跟着旧库一起挪走，留下会串到新库里。
+* **主目录的名字会变**：清单里记着存的时候的主目录和数据目录，导回时换掉配置里的整段路径，和答应过「以后都行」的目录。对话和待批准的事里提到的路径不改。
+* **版本**：清单有自己的格式号；备份比这里的 yoyo 新就不导，先更新。反过来可以，开库时会补上新加的表。
+* **不开给 agent**：导回来会换掉所有东西，存出来的文件里是全部对话。
+
 ## 不接桌宠跑
 
 `"stage": "console"` 把台词打印成 `[动作] 文字`，不占锁，没有菜单、对话记忆和右键对话，工作状态是空的。语音可以不配：没有 Fish 的密钥就只出字。不在 macOS 上不播放声音、不做配音，按键助手也不起；`listen.enabled` 缺省是关的，听写要 macOS 的 ffmpeg。在任何机器上都能跑，用一个单独的数据目录和配置，就不会碰到平时的库：
@@ -532,6 +548,7 @@ YOYO_HOME=/tmp/yoyo-dev YOYO_CONFIG=/tmp/yoyo-dev/config.json pnpm once
 [^keychain]: 钥匙串
 [^asked]: 要主人填的项
 [^sandbox]: MCP 沙箱
+[^backup]: 备份和换机
 [^channel]: 对话渠道
 [^director]: 导演
 [^daemon]: 常驻循环
