@@ -513,7 +513,7 @@ OAuth 协议和令牌什么时候用、什么时候续归 ctx-mcp 的 `createMcp
 
 ## 备份和换机
 
-`yoyo backup save`、`restore` 都在 `src/app/backup.ts`，文件是普通的 `.tar.gz`，用系统的 `tar` 打，不装 yoyo 也打得开。带什么、不带什么见[数据](../product/data.md#备份和换机)。[^backup]
+`yoyo backup save`、`restore` 都在 `src/app/backup.ts`，文件是普通的 `.tar.gz`，用系统的 `tar` 打（`src/adapters/platform/archive.ts`），不装 yoyo 也打得开。带什么、不带什么见[数据](../product/data.md#备份和换机)。[^backup]
 
 * **存的时候 yoyo 可以开着**：库用 `VACUUM INTO` 存一份一致的快照，不直接拷正在写的文件。粘贴板和桌宠的令牌从快照里删，开着 `secure_delete`，空出来的页里也不留。
 * **密钥缺省不带**：名字像密钥的项，MCP 服务器的整个 `env`、`headers`，参数里跟在 `--token` 后面的，网址里带着的，都换成码。宁可多藏：多藏的导完重填一次，少藏的收不回来。

@@ -83,7 +83,7 @@ dsh-pet 用 npm 上上游发的版本，钉在两处，版本要一致：根目�
 
 `.github/workflows/ci.yml` 在每次推送和 PR 上跑：把 yoyo 和 ctx 并排检出（ctx 取 `main` 的最新提交，不固定版本，所以 ctx 的不兼容改动会直接让 yoyo 的 CI 变红），构建 ctx，`pnpm install --frozen-lockfile`，再 `vp check --deny-warnings` 和 `pnpm test`；最后 `pnpm pack:app`，把产物拷到仓库外说一句，确认还打得出、跑得起来；再按锁文件 deploy 一份打过补丁的 dsh-pet，经打出来的 `pet.mjs` 开到帮助为止。[^ci]
 
-改了 `src/` 里的 Swift 时另有 `.github/workflows/macos.yml` 在 macOS 上把两个助手编一遍，再让播放助手真的边收边放一段。改了钥匙串那一段（`src/adapters/platform/keychain.ts`）也跑它：真的存一把密钥，换一个进程读回来。改了备份（`src/app/backup.ts`）也跑：macOS 的 tar 和 Linux 上的不是同一个，真的打一回、取一回，中文文件名、链接和权限都要还在。[^macos]
+改了 `src/` 里的 Swift 时另有 `.github/workflows/macos.yml` 在 macOS 上把两个助手编一遍，再让播放助手真的边收边放一段。改了钥匙串那一段（`src/adapters/platform/keychain.ts`）也跑它：真的存一把密钥，换一个进程读回来。改了备份的打包（`src/adapters/platform/archive.ts`）也跑：macOS 的 tar 和 Linux 上的不是同一个，真的打一回、取一回，中文文件名、链接和权限都要还在。[^macos]
 
 改了跑命令的沙箱或 srt 的版本时另有 `.github/workflows/sandbox.yml`，在 Apple 芯片和 Intel 的 macOS 上跑 `yoyo sandbox check`，见[跑命令](files.md#跑命令)。[^sandbox-ci]
 

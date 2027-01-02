@@ -16,9 +16,10 @@ import { join } from 'node:path';
 import { describe, test } from 'vite-plus/test';
 
 import { folderScope } from '../features/approvals/grants.ts';
+import type { Archiver } from '../ports/index.ts';
 import { openDatabase } from '../storage/db.ts';
 import { createRepos } from '../storage/repos.ts';
-import { fillSecrets, restoreBackup, saveBackup, withoutSecrets, type Archiver } from './backup.ts';
+import { fillSecrets, restoreBackup, saveBackup, withoutSecrets } from './backup.ts';
 import { resolvePaths, type Paths } from './paths.ts';
 import { MASK } from './settings.ts';
 

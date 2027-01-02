@@ -7,7 +7,7 @@ on:
     paths:
       - 'src/**/*.swift'
       - 'src/adapters/platform/keychain.ts'
-      - 'src/app/backup.ts'
+      - 'src/adapters/platform/archive.ts'
       - 'scripts/release/play-check.sh'
       - 'scripts/release/keychain-check.ts'
       - 'scripts/release/backup-check.ts'

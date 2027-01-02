@@ -32,7 +32,8 @@ import {
   settingsAccess,
   type EditResult,
 } from '../app/settings.ts';
-import { createArchiver, restoreBackup, saveBackup, type Archiver } from '../app/backup.ts';
+import { createArchiver } from '../adapters/platform/archive.ts';
+import { restoreBackup, saveBackup } from '../app/backup.ts';
 import { loadAgentProfiles } from '../app/agents.ts';
 import { addServer, listServers, permitTool, removeServer, toggleServer } from '../app/mcp-servers.ts';
 import { forgetLogin } from '../brain/mcp-logins.ts';
@@ -87,7 +88,7 @@ import {
 } from '../features/tasks/tasks.ts';
 import { localDateKey } from '../kernel/time.ts';
 import type { AgentTaskState, Approval, ApprovalState, Artifact, InboxRequest } from '../kernel/types.ts';
-import type { ArtifactFiles, Clipboard, Logger, PetHost, Repos, UrlOpener } from '../ports/index.ts';
+import type { Archiver, ArtifactFiles, Clipboard, Logger, PetHost, Repos, UrlOpener } from '../ports/index.ts';
 import { compactContext } from '../runtime/compact.ts';
 import { directorAlive, enqueue } from '../runtime/inbox.ts';
 import { createArtifactFiles } from '../storage/artifacts.ts';

@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createArchiver } from '../../src/app/backup.ts';
+import { createArchiver } from '../../src/adapters/platform/archive.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'yoyo-backup-check-'));
 const long = `${'很长的文件名'.repeat(8)}.md`;

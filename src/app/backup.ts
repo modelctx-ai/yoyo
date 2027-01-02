@@ -3,7 +3,6 @@
  * 模型、语音缓存、日志这些能重新下载、重新合成的不带；密钥缺省不带，登录 MCP 服务器的令牌封在这台的钥匙串里，带不走。
  * 导回来时原来的不删，挪到一个目录里；中途出错就照原样放回去。
  */
-import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   constants,
@@ -26,6 +25,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { z } from 'zod';
 
+import type { Archiver } from '../ports/index.ts';
 import { parseConfig } from './config.ts';
 import { errorText } from './log.ts';
 import type { Paths } from './paths.ts';
@@ -50,28 +50,6 @@ const manifestSchema = z.object({
   dataDir: z.string(),
   logins: z.array(z.string()),
 });
-
-/** 打包和取出，测试时换成替身。 */
-export interface Archiver {
-  /** 把 `dir` 里的全部打进 `file`。 */
-  pack(dir: string, file: string): void;
-  unpack(file: string, dir: string): void;
-}
-
-export function createArchiver(): Archiver {
-  // macOS 的 tar：不另存 `._` 文件；从 app 里跑没有语言环境，中文文件名要给一个才认
-  const locale = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8';
-  const tar = (...args: string[]): void => {
-    execFileSync('tar', args, {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      env: { ...process.env, LC_ALL: locale, COPYFILE_DISABLE: '1' },
-    });
-  };
-  return {
-    pack: (dir, file) => tar('-czf', file, '-C', dir, '.'),
-    unpack: (file, dir) => tar('-xzf', file, '-C', dir),
-  };
-}
 
 export interface BackupSystem {
   readonly archiver: Archiver;
